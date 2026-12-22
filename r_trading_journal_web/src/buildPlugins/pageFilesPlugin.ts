@@ -28,6 +28,7 @@ export const PAGE_FILE_MODULES: Readonly<Record<PageFileKey, string>> = {
   transactions: 'src/routes/transactionsPage.tsx',
   cashflows: 'src/routes/cashflowsPage.tsx',
   'fx-conversions': 'src/routes/fxConversionsPage.tsx',
+  'broker-sync': 'src/components/broker-sync/BrokerSyncPage.tsx',
   import: 'src/components/import/ImportPage.tsx',
   export: 'src/components/export/ExportPage.tsx',
   roadmap: 'src/components/roadmap/RoadmapPage.tsx',

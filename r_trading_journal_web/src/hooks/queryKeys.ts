@@ -135,4 +135,20 @@ export const queryKeys = {
   llm: {
     models: ['llm', 'models'] as const,
   },
+  brokerSync: {
+    all: ['brokerSync'] as const,
+    connection: ['brokerSync', 'connection'] as const,
+    runsAll: ['brokerSync', 'runs'] as const,
+    runs: (params?: { page?: number; pageSize?: number }) =>
+      ['brokerSync', 'runs', params ?? {}] as const,
+    pendingAll: ['brokerSync', 'pending'] as const,
+    pending: (params?: {
+      status?: string;
+      recordKind?: string;
+      syncRunId?: string;
+      hasErrors?: boolean;
+      page?: number;
+      pageSize?: number;
+    }) => ['brokerSync', 'pending', params ?? {}] as const,
+  },
 };

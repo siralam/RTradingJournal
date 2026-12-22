@@ -23,6 +23,7 @@ export type PageFileKey =
   | 'transactions'
   | 'cashflows'
   | 'fx-conversions'
+  | 'broker-sync'
   | 'import'
   | 'export'
   | 'roadmap'
@@ -36,6 +37,7 @@ export const OWN_FILE_PAGES: readonly PageFileKey[] = [
   'transactions',
   'cashflows',
   'fx-conversions',
+  'broker-sync',
   'import',
   'export',
   'roadmap',

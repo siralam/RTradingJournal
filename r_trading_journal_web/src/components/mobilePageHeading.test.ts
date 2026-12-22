@@ -23,6 +23,7 @@ describe('mobileHeadingFor', () => {
     expect(mobileHeadingFor('/support')).toBeNull();
     expect(mobileHeadingFor('/roadmap')).toBeNull();
     expect(mobileHeadingFor('/export')).toBeNull();
+    expect(mobileHeadingFor('/broker-sync')).toBeNull();
   });
 
   it('pins which routes get a generic heading and which do not', () => {
@@ -39,6 +40,7 @@ describe('mobileHeadingFor', () => {
       '/transactions',
       '/cashflows',
       '/fx-conversions',
+      '/broker-sync',
       '/tools',
       '/import',
       '/export',

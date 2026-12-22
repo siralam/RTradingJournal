@@ -57,6 +57,9 @@ export const loadCashflowsPage = pageLoader(() => import('./cashflowsPage'));
 export const loadFxConversionsPage = pageLoader(
   () => import('./fxConversionsPage'),
 );
+export const loadBrokerSyncPage = pageLoader(
+  () => import('../components/broker-sync/BrokerSyncPage'),
+);
 export const loadImportPage = pageLoader(
   () => import('../components/import/ImportPage'),
 );
@@ -89,6 +92,7 @@ const LOADERS: Readonly<Record<PageFileKey, PageLoader<unknown> | null>> = {
   transactions: loadTransactionsPage,
   cashflows: loadCashflowsPage,
   'fx-conversions': loadFxConversionsPage,
+  'broker-sync': loadBrokerSyncPage,
   import: loadImportPage,
   export: loadExportPage,
   roadmap: loadRoadmapPage,

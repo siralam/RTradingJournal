@@ -21,6 +21,7 @@ import { MOBILE_BREAKPOINT } from './components/ds-primitives/use-mobile';
 import { RouteErrorScreen } from './components/RouteErrorScreen';
 // Every page is its own file, downloaded when first needed (`routes/`).
 import {
+  BrokerSyncPage,
   CashflowsPage,
   ConnectionsPanel,
   CurrencyPanel,
@@ -343,6 +344,7 @@ const router = createBrowserRouter([
           { path: 'transactions', element: <TransactionsPage /> },
           { path: 'cashflows', element: <CashflowsPage /> },
           { path: 'fx-conversions', element: <FXConversionsPage /> },
+          { path: 'broker-sync', element: <BrokerSyncPage /> },
           { path: 'tools', element: <ToolsPage /> },
           { path: 'import', element: <ImportPage /> },
           { path: 'export', element: <ExportPage /> },

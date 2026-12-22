@@ -1,5 +1,6 @@
 import { lazyPage } from './lazyPage';
 import {
+  loadBrokerSyncPage,
   loadCashflowsPage,
   loadCorePages,
   loadDeveloperToolsPage,
@@ -35,6 +36,10 @@ export const CashflowsPage = lazyPage(
 export const FXConversionsPage = lazyPage(
   loadFxConversionsPage,
   (m) => m.FXConversionsPage,
+);
+export const BrokerSyncPage = lazyPage(
+  loadBrokerSyncPage,
+  (m) => m.BrokerSyncPage,
 );
 export const ImportPage = lazyPage(loadImportPage, (m) => m.ImportPage);
 export const ExportPage = lazyPage(loadExportPage, (m) => m.ExportPage);

@@ -30,6 +30,8 @@ export function PrivacySection() {
       <P>{t('privacy.collect.portfolioBody')}</P>
       <SubHeading>{t('privacy.collect.importTitle')}</SubHeading>
       <P>{t('privacy.collect.importBody')}</P>
+      <SubHeading>{t('privacy.collect.brokerSyncTitle')}</SubHeading>
+      <P>{t('privacy.collect.brokerSyncBody')}</P>
       <SubHeading>{t('privacy.collect.supportTitle')}</SubHeading>
       <P>{t('privacy.collect.supportBody')}</P>
       <SubHeading>{t('privacy.collect.securityTitle')}</SubHeading>
@@ -56,6 +58,8 @@ export function PrivacySection() {
       <Callout>{t('privacy.sharing.aiBody')}</Callout>
       <SubHeading>{t('privacy.sharing.marketTitle')}</SubHeading>
       <P>{t('privacy.sharing.marketBody')}</P>
+      <SubHeading>{t('privacy.sharing.brokerSyncTitle')}</SubHeading>
+      <P>{t('privacy.sharing.brokerSyncBody')}</P>
       <SubHeading>{t('privacy.sharing.legalTitle')}</SubHeading>
       <P>{t('privacy.sharing.legalBody')}</P>
 

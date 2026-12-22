@@ -21,6 +21,7 @@ describe('firstScreenFiles', () => {
     ['/reset-password', true, ['core']],
     ['/transactions', true, ['core', 'transactions']],
     ['/fx-conversions', true, ['core', 'fx-conversions']],
+    ['/broker-sync', true, ['core', 'broker-sync']],
     ['/tools', true, ['core', 'tools']],
     // Not the Tools page: the match is on the whole first part of the path.
     ['/developer-tools', true, ['core', 'developer-tools']],

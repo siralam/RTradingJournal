@@ -41,6 +41,7 @@ import {
   EyeOff,
   Moon,
   Sun,
+  RefreshCw,
   Wrench,
 } from 'lucide-react';
 
@@ -70,7 +71,7 @@ const TABS: TabDef[] = [
   },
   { to: '/cashflows', labelKey: 'nav.cashflows', icon: DollarSign },
   { to: '/fx-conversions', labelKey: 'nav.fxConversions', icon: Repeat },
-  { to: '/tools', labelKey: 'nav.tools', icon: Wrench },
+  { to: '/broker-sync', labelKey: 'nav.brokerSync', icon: RefreshCw },
 ];
 
 function Brand() {
@@ -157,31 +158,24 @@ function MaskToggle() {
   );
 }
 
-// ── Light / dark theme toggle ───────────────────────────────────────────────
-
-function ThemeToggle() {
+function ToolsButton() {
   const { t } = useTranslation();
-  const { theme, toggleTheme } = useThemeToggle();
-  const isDark = theme === 'dark';
-  // The label names the action (what a click does), so there is no
-  // aria-pressed — a changing label plus a pressed state would say it twice.
-  const label = t(
-    isDark ? 'header.switchToLightMode' : 'header.switchToDarkMode',
-  );
+  const label = t('nav.tools');
   return (
-    <button
-      type="button"
+    <NavLink
+      to="/tools"
       aria-label={label}
       title={label}
-      onClick={toggleTheme}
-      className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-border bg-surface text-fg-muted transition-colors hover:bg-surface-sunken hover:text-fg"
+      className={({ isActive }) =>
+        `inline-flex items-center justify-center w-9 h-9 rounded-lg border transition-colors ${
+          isActive
+            ? 'border-primary/40 bg-primary-soft text-primary'
+            : 'border-border bg-surface text-fg-muted hover:bg-surface-sunken hover:text-fg'
+        }`
+      }
     >
-      {isDark ? (
-        <Sun className="w-[18px] h-[18px]" />
-      ) : (
-        <Moon className="w-[18px] h-[18px]" />
-      )}
-    </button>
+      <Wrench className="w-[18px] h-[18px]" />
+    </NavLink>
   );
 }
 
@@ -283,6 +277,8 @@ function MemberMenu({ onLogout }: MemberMenuProps) {
   // fresh session may trigger a request — the identity block hides until then.
   const settingsQuery = useUserSettings();
   const profileQuery = useAuthProfile();
+  const { theme, toggleTheme } = useThemeToggle();
+  const isDark = theme === 'dark';
 
   const close = () => setOpen(false);
   const go = (to: string) => {
@@ -322,6 +318,15 @@ function MemberMenu({ onLogout }: MemberMenuProps) {
       label: t('header.otherSettings'),
       icon: Settings,
       onClick: () => go('/settings'),
+    },
+    {
+      id: 'theme',
+      label: t(isDark ? 'header.switchToLightMode' : 'header.switchToDarkMode'),
+      icon: isDark ? Sun : Moon,
+      onClick: () => {
+        close();
+        toggleTheme();
+      },
     },
     // Roadmap and Support close the menu together: neither is a setting, so
     // they sit after the settings run rather than interrupting it.
@@ -521,6 +526,8 @@ function MobileDrawer({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const { theme, toggleTheme } = useThemeToggle();
+  const isDark = theme === 'dark';
 
   const primaryId = primaryAddActionForPath(pathname);
   const primary = ADD_ACTIONS[primaryId];
@@ -584,6 +591,12 @@ function MobileDrawer({
                 onNavigate={close}
               />
             ))}
+            <DrawerNavLink
+              to="/tools"
+              icon={Wrench}
+              label={t('nav.tools')}
+              onNavigate={close}
+            />
           </DrawerSection>
 
           <DrawerSection label={t('header.addMore')}>
@@ -630,6 +643,16 @@ function MobileDrawer({
               icon={Settings}
               label={t('header.otherSettings')}
               onClick={() => go('/settings')}
+            />
+            <DrawerItem
+              icon={isDark ? Sun : Moon}
+              label={t(
+                isDark ? 'header.switchToLightMode' : 'header.switchToDarkMode',
+              )}
+              onClick={() => {
+                close();
+                toggleTheme();
+              }}
             />
             {/* These two close the Account run, matching the desktop member
                 menu — neither is a setting, so they follow the settings
@@ -686,7 +709,7 @@ export function AppHeader({
           <Brand />
           <div className="flex items-center gap-2">
             <MaskToggle />
-            <ThemeToggle />
+            <ToolsButton />
             <NotificationBell />
             <button
               type="button"
@@ -718,7 +741,7 @@ export function AppHeader({
         <div className="hidden md:flex items-center gap-2">
           <NewMenu onShowImport={onShowImport} />
           <MaskToggle />
-          <ThemeToggle />
+          <ToolsButton />
           <NotificationBell />
           <MemberMenu onLogout={onLogout} />
         </div>

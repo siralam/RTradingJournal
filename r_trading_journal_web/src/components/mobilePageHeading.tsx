@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   LifeBuoy,
   Map,
+  RefreshCw,
   Repeat,
   Settings,
   Upload,
@@ -132,6 +133,13 @@ const ROUTES_WITHOUT_GENERIC_HEADING: Record<
       labelKey: 'nav.transactions',
     },
     because: 'renders its own title beside the sort control',
+  },
+  '/broker-sync': {
+    meta: {
+      icon: <RefreshCw className="w-5 h-5" />,
+      labelKey: 'nav.brokerSync',
+    },
+    because: 'renders its own heading and actions',
   },
 };
 
