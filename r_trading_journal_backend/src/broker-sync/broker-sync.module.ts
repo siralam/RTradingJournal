@@ -3,11 +3,13 @@ import { PrismaModule } from '../prisma/prisma.module';
 import { PortfolioModule } from '../portfolio/portfolio.module';
 import { MarketDataModule } from '../market-data/market-data.module';
 import { HistoricalDataModule } from '../historical-data/historical-data.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { BrokerCredentialCipher } from './crypto/broker-credential.cipher';
 import { IbkrFlexClient } from './ibkr/ibkr-flex.client';
 import { BrokerConnectionService } from './broker-connection.service';
 import { BrokerItemResolverService } from './broker-item-resolver.service';
 import { BrokerSyncService } from './broker-sync.service';
+import { BrokerSyncSchedulerService } from './broker-sync-scheduler.service';
 import { BrokerApproveService } from './broker-approve.service';
 import { BrokerConnectionController } from './broker-connection.controller';
 import { BrokerSyncController } from './broker-sync.controller';
@@ -18,6 +20,7 @@ import { BrokerSyncController } from './broker-sync.controller';
     PortfolioModule,
     MarketDataModule,
     HistoricalDataModule,
+    NotificationsModule,
   ],
   controllers: [BrokerConnectionController, BrokerSyncController],
   providers: [
@@ -26,6 +29,7 @@ import { BrokerSyncController } from './broker-sync.controller';
     BrokerConnectionService,
     BrokerItemResolverService,
     BrokerSyncService,
+    BrokerSyncSchedulerService,
     BrokerApproveService,
   ],
   exports: [BrokerConnectionService, BrokerSyncService],

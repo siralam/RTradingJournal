@@ -13,6 +13,7 @@ import type { StockIdentityResolver } from '../../src/market-data/stock-identity
 import type { StockAssetService } from '../../src/market-data/stock-asset.service';
 import type { StockRefreshService } from '../../src/market-data/stock-refresh.service';
 import type { BackfillService } from '../../src/historical-data/backfill.service';
+import type { NotificationsService } from '../../src/notifications/notifications.service';
 import type { BrokerConnectionService } from '../../src/broker-sync/broker-connection.service';
 import type { IbkrFlexClient } from '../../src/broker-sync/ibkr/ibkr-flex.client';
 import { BrokerItemResolverService } from '../../src/broker-sync/broker-item-resolver.service';
@@ -58,11 +59,15 @@ describe('Broker sync & approve (real database)', () => {
     noopStockRefresh,
     noopBackfill,
   );
+  const noopNotifications = {
+    createForUser: jest.fn().mockResolvedValue(undefined),
+  } as unknown as NotificationsService;
   const syncService = new BrokerSyncService(
     prisma,
     {} as BrokerConnectionService,
     ibkrClientStub,
     resolver,
+    noopNotifications,
   );
 
   const createdUserIds: string[] = [];

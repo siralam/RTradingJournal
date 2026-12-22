@@ -19,7 +19,9 @@ import { shiftDay, todayUtcDay } from '@rtj/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { isoDay } from '../common/nearest-prior-resolver';
 import { isValidIsoDay } from '../common/day-param';
+import { resolveLocale, type Locale } from '../common/locale';
 import { normalizeNumericTicker } from '../common/symbol';
+import { NotificationsService } from '../notifications/notifications.service';
 import type { StockIdentity } from '../market-data/stock-identity.resolver';
 import {
   BrokerSyncError,
@@ -50,6 +52,11 @@ import {
   mapSyncRunToDto,
   sanitizeRawPayload,
 } from './broker-sync.mappers';
+import {
+  renderBrokerSyncNewItemsNotification,
+  renderBrokerTokenExpiredNotification,
+  type BrokerSyncNotificationContent,
+} from './templates/broker-sync-notification.template';
 import type {
   BrokerPendingItemResponseDto,
   BrokerSyncRunResponseDto,
@@ -115,6 +122,20 @@ function isUniqueConstraintViolation(error: unknown): boolean {
 
 function toUtcDateOnly(isoDayStr: string): Date {
   return new Date(`${isoDayStr}T00:00:00.000Z`);
+}
+
+export function computeIncrementalSyncWindow(
+  lastSyncCursorDate: Date | null,
+  now: Date,
+): { fromDate: string; toDate: string } {
+  const today = todayUtcDay(now);
+  const fromDate = lastSyncCursorDate
+    ? shiftDay(isoDay(lastSyncCursorDate), -IBKR_DAILY_OVERLAP_DAYS)
+    : shiftDay(today, -IBKR_DEFAULT_INITIAL_SYNC_DAYS);
+  return {
+    fromDate: fromDate <= today ? fromDate : today,
+    toDate: today,
+  };
 }
 
 class SyncXmlParseError extends Error {
@@ -296,6 +317,7 @@ export class BrokerSyncService {
     private readonly connectionService: BrokerConnectionService,
     private readonly ibkrClient: IbkrFlexClient,
     private readonly itemResolver: BrokerItemResolverService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async triggerSync(
@@ -537,6 +559,12 @@ export class BrokerSyncService {
         return updatedRun;
       });
 
+      if (stagedCount > 0) {
+        await this.sendNotification(userId, (locale) =>
+          renderBrokerSyncNewItemsNotification(locale, stagedCount),
+        );
+      }
+
       return mapSyncRunToDto(completedRun);
     } catch (error) {
       const errorCode: BrokerSyncErrorCode =
@@ -552,37 +580,54 @@ export class BrokerSyncService {
       const isTokenExpired = errorCode === IbkrFlexError.TOKEN_EXPIRED;
       const finishedAt = new Date();
 
-      const failedRun = await this.prisma.$transaction(async (tx) => {
-        const updatedRun = await tx.brokerSyncRun.update({
-          where: { id: runId },
-          data: {
-            status: BrokerSyncRunStatus.FAILED,
-            errorCode,
-            finishedAt,
-          },
-        });
-        const liveConn = await tx.brokerConnection.findUnique({
-          where: { id: connection.id },
-          select: { encryptedToken: true, flexQueryId: true },
-        });
-        if (
-          liveConn &&
-          liveConn.encryptedToken === connection.encryptedToken &&
-          liveConn.flexQueryId === connection.flexQueryId
-        ) {
-          await tx.brokerConnection.update({
-            where: { id: connection.id },
+      const { updatedRun: failedRun, shouldNotifyTokenExpired } =
+        await this.prisma.$transaction(async (tx) => {
+          const updatedRun = await tx.brokerSyncRun.update({
+            where: { id: runId },
             data: {
-              lastSyncStatus: isTokenExpired
-                ? BrokerConnectionStatus.TOKEN_EXPIRED
-                : BrokerConnectionStatus.ERROR,
-              lastSyncErrorCode: errorCode,
-              ...(isTokenExpired ? { autoSyncEnabled: false } : {}),
+              status: BrokerSyncRunStatus.FAILED,
+              errorCode,
+              finishedAt,
             },
           });
-        }
-        return updatedRun;
-      });
+          const liveConn = await tx.brokerConnection.findUnique({
+            where: { id: connection.id },
+            select: {
+              encryptedToken: true,
+              flexQueryId: true,
+              lastSyncStatus: true,
+            },
+          });
+          const connectionStillMatches =
+            liveConn !== null &&
+            liveConn.encryptedToken === connection.encryptedToken &&
+            liveConn.flexQueryId === connection.flexQueryId;
+          if (connectionStillMatches) {
+            await tx.brokerConnection.update({
+              where: { id: connection.id },
+              data: {
+                lastSyncStatus: isTokenExpired
+                  ? BrokerConnectionStatus.TOKEN_EXPIRED
+                  : BrokerConnectionStatus.ERROR,
+                lastSyncErrorCode: errorCode,
+                ...(isTokenExpired ? { autoSyncEnabled: false } : {}),
+              },
+            });
+          }
+          return {
+            updatedRun,
+            shouldNotifyTokenExpired:
+              isTokenExpired &&
+              connectionStillMatches &&
+              liveConn.lastSyncStatus !== BrokerConnectionStatus.TOKEN_EXPIRED,
+          };
+        });
+
+      if (shouldNotifyTokenExpired) {
+        await this.sendNotification(userId, (locale) =>
+          renderBrokerTokenExpiredNotification(locale),
+        );
+      }
 
       return mapSyncRunToDto(failedRun);
     }
@@ -852,17 +897,34 @@ export class BrokerSyncService {
       };
     }
 
-    const fromDate = connection.lastSyncCursorDate
-      ? shiftDay(
-          isoDay(connection.lastSyncCursorDate),
-          -IBKR_DAILY_OVERLAP_DAYS,
-        )
-      : shiftDay(today, -IBKR_DEFAULT_INITIAL_SYNC_DAYS);
+    const { fromDate, toDate } = computeIncrementalSyncWindow(
+      connection.lastSyncCursorDate,
+      now,
+    );
     return {
       trigger: BrokerSyncTrigger.MANUAL,
-      fromDate: fromDate <= today ? fromDate : today,
-      toDate: today,
+      fromDate,
+      toDate,
     };
+  }
+
+  private async sendNotification(
+    userId: string,
+    render: (locale: Locale) => BrokerSyncNotificationContent,
+  ): Promise<void> {
+    try {
+      const settings = await this.prisma.userSettings.findUnique({
+        where: { userId },
+        select: { preferredLanguage: true },
+      });
+      const locale = resolveLocale(settings?.preferredLanguage);
+      await this.notifications.createForUser(userId, render(locale));
+    } catch (error) {
+      this.logger.warn(
+        `Failed to create broker sync notification for ${userId}: ` +
+          `${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   private resolveTargetPatch(

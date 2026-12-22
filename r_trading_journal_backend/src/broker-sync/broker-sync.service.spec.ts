@@ -15,6 +15,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { BrokerSyncError, IbkrFlexError } from './broker-sync.constants';
 import { BrokerConnectionService } from './broker-connection.service';
 import { BrokerItemResolverService } from './broker-item-resolver.service';
@@ -51,6 +52,7 @@ function makeService() {
   const connFindUnique = jest.fn().mockResolvedValue({
     encryptedToken: 'enc',
     flexQueryId: '12345',
+    lastSyncStatus: BrokerConnectionStatus.OK,
   });
   const itemFindMany = jest.fn();
   const itemFindFirst = jest.fn();
@@ -84,8 +86,16 @@ function makeService() {
       updateMany: itemUpdateMany,
       count: itemCount,
     },
+    userSettings: {
+      findUnique: jest.fn().mockResolvedValue({ preferredLanguage: 'en' }),
+    },
     $transaction: transaction,
   } as unknown as PrismaService;
+
+  const createForUser = jest.fn().mockResolvedValue(undefined);
+  const notifications = {
+    createForUser,
+  } as unknown as NotificationsService;
 
   const connectionService = {
     getDecryptedConnectionForSync: jest.fn().mockResolvedValue({
@@ -109,6 +119,7 @@ function makeService() {
       connectionService,
       ibkrClient,
       itemResolver,
+      notifications,
     ),
     runCreate,
     runUpdate,
