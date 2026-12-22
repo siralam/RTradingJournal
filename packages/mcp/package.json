@@ -1,0 +1,35 @@
+{
+  "name": "@rtj/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Local stdio MCP server for R Trading Journal (thin client over the authenticated REST API).",
+  "type": "module",
+  "main": "./dist/index.js",
+  "bin": {
+    "rtj-mcp": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node -e \"import('node:fs').then((fs) => fs.chmodSync('dist/index.js', 0o755))\"",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write \"src/**/*.ts\" eslint.config.js",
+    "format:check": "prettier --check \"src/**/*.ts\" eslint.config.js",
+    "test": "vitest run",
+    "verify:no-nul-bytes": "node ../../scripts/verify-no-nul-bytes.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.10.7",
+    "eslint": "^10.2.1",
+    "eslint-config-prettier": "^10.1.8",
+    "prettier": "^3.8.3",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.59.0",
+    "vitest": "^4.1.4"
+  }
+}

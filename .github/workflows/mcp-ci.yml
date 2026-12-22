@@ -1,0 +1,54 @@
+name: MCP server CI
+
+on:
+  pull_request:
+    paths:
+      - 'packages/mcp/**'
+      - 'scripts/verify-no-nul-bytes.mjs'
+      - '.github/workflows/mcp-ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'packages/mcp/**'
+      - 'scripts/verify-no-nul-bytes.mjs'
+      - '.github/workflows/mcp-ci.yml'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: packages/mcp
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: packages/mcp/.nvmrc
+          cache: npm
+          cache-dependency-path: packages/mcp/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint -- --max-warnings 0
+
+      - name: Format check
+        run: npm run format:check
+
+      - name: NUL-byte guard
+        run: npm run verify:no-nul-bytes
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build

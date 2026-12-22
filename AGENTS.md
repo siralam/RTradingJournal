@@ -28,11 +28,12 @@ A personal portfolio and trading journal. Users record positions, transactions, 
 
 ## Repository Layout
 
-One git repo (ADR-84). Each app has its own `package.json` and lockfile, and builds, tests and lints on its own (no npm workspaces). Each CI workflow (`backend-ci.yml`, `web-ci.yml`, `shared-ci.yml`) runs only when its folder or `packages/shared` changes. A change to both apps is ONE commit.
+One git repo (ADR-84). Each app has its own `package.json` and lockfile, and builds, tests and lints on its own (no npm workspaces). Each CI workflow (`backend-ci.yml`, `web-ci.yml`, `shared-ci.yml`, `mcp-ci.yml`) runs only when its folder (or `packages/shared` for the apps) changes. A change to both apps is ONE commit.
 
 ```
 r_trading_journal/               ← root: docs, compose stack, CI, deploy scripts
 ├── packages/shared/             ← code both apps use (Decimal, benchmarks, performance maths, time-zone ↔ instant)
+├── packages/mcp/                ← local stdio MCP server (thin client over REST API via scoped API token; not in Docker images)
 ├── r_trading_journal_backend/   ← NestJS REST API
 │   ├── src/                     ← modules, controllers, services, DTOs
 │   └── prisma/                  ← schema and migrations

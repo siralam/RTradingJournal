@@ -1,0 +1,54 @@
+# `@rtj/mcp` — R Trading Journal MCP Server
+
+Local `stdio` Model Context Protocol (MCP) server for R Trading Journal. It acts as a thin, authenticated client over the NestJS REST API using a scoped personal API token (`rtj_...`) — zero duplicated business logic, zero direct database access, and zero extra public endpoints.
+
+## Build
+
+```sh
+cd packages/mcp
+npm ci
+npm run build
+```
+
+## Mint a personal API token
+
+On the home server (production Docker stack):
+
+```sh
+docker compose exec api node dist/api-tokens/cli.js create \
+  --email you@example.com \
+  --name antigravity-mcp \
+  --scopes portfolio:read,export:read,market:read,journal:write
+```
+
+Or locally in `r_trading_journal_backend/`:
+
+```sh
+npm run api-token -- create --email you@example.com --name antigravity-mcp
+```
+
+## Configure in Antigravity (`~/.gemini/config/mcp_config.json`)
+
+Keep file permissions tight (`chmod 600 ~/.gemini/config/mcp_config.json`) and never commit your token.
+
+```json
+{
+  "mcpServers": {
+    "r-trading-journal": {
+      "command": "node",
+      "args": ["/absolute/path/to/r_trading_journal/packages/mcp/dist/index.js"],
+      "env": {
+        "RTJ_API_BASE": "https://api.rtradingjournal.com",
+        "RTJ_API_TOKEN": "rtj_<64-hex>"
+      }
+    }
+  }
+}
+```
+
+## Security boundary
+
+- Only explicitly opted-in routes accept API tokens (`API_CONTRACTS.md`).
+- Blocked (JWT-only): `auth/*`, `admin/*`, `PUT /user/settings`, `llm/*`, `import/*`, `support/*`, `roadmap/*`, `notifications/*`, all `bulk-delete`, and `positions/debug/nuke-all`.
+- Single-record deletes are soft-deletes (`deletedAt`).
+- Requires `https://` for any non-loopback `RTJ_API_BASE` and disables automatic HTTP redirects (`redirect: 'error'`).
