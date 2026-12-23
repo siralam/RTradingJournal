@@ -134,7 +134,7 @@ function IbkrConnectionDialogBody({
       setTestResult({
         ok: false,
         message: t('brokerSync.connectionDialog.testFailed', {
-          reason: resolveBrokerSyncErrorMessage(err, t),
+          reason: resolveBrokerSyncErrorMessage(err, t, 'IBKR'),
         }),
       });
     }
@@ -170,7 +170,7 @@ function IbkrConnectionDialogBody({
       dialog.success(t('brokerSync.connectionDialog.saveSuccess'));
       onOpenChange(false);
     } catch (err) {
-      setError(resolveBrokerSyncErrorMessage(err, t));
+      setError(resolveBrokerSyncErrorMessage(err, t, 'IBKR'));
     }
   };
 
@@ -193,7 +193,7 @@ function IbkrConnectionDialogBody({
       dialog.success(t('brokerSync.connectionDialog.disconnectSuccess'));
       onOpenChange(false);
     } catch (err) {
-      setError(resolveBrokerSyncErrorMessage(err, t));
+      setError(resolveBrokerSyncErrorMessage(err, t, 'IBKR'));
     }
   };
 

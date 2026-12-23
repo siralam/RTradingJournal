@@ -140,7 +140,7 @@ function BulkSyncDialogBody({
       setActiveRunId(run.id);
       onStarted?.();
     } catch (err) {
-      setError(resolveBrokerSyncErrorMessage(err, t));
+      setError(resolveBrokerSyncErrorMessage(err, t, provider));
     }
   };
 
@@ -243,7 +243,7 @@ function BulkSyncDialogBody({
               {t('brokerSync.bulkSyncDialog.failedTitle')}
             </div>
             <p className="text-xs text-destructive">
-              {resolveBrokerSyncErrorCodeText(activeRun.errorCode, t)}
+              {resolveBrokerSyncErrorCodeText(activeRun.errorCode, t, provider)}
             </p>
           </div>
         </div>

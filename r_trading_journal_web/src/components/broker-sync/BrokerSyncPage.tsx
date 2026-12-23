@@ -605,7 +605,7 @@ export function BrokerSyncPage() {
       }
       setRunsPage(1);
     } catch (err) {
-      dialog.error(resolveBrokerSyncErrorMessage(err, t));
+      dialog.error(resolveBrokerSyncErrorMessage(err, t, provider));
     }
   };
 
@@ -749,7 +749,11 @@ export function BrokerSyncPage() {
           >
             {t('brokerSync.status.errorBanner', {
               broker: t(brokerNameKey(conn.provider)),
-              reason: resolveBrokerSyncErrorCodeText(conn.lastSyncErrorCode, t),
+              reason: resolveBrokerSyncErrorCodeText(
+                conn.lastSyncErrorCode,
+                t,
+                conn.provider,
+              ),
             })}
           </AnnouncementBanner>
         ) : null,
@@ -1203,6 +1207,7 @@ export function BrokerSyncPage() {
                                       ? resolveBrokerSyncErrorCodeText(
                                           run.errorCode,
                                           t,
+                                          run.provider,
                                         )
                                       : '—'}
                                   </td>
@@ -1257,7 +1262,11 @@ export function BrokerSyncPage() {
                           )}
                           {run.errorCode && (
                             <p className="text-xs text-destructive">
-                              {resolveBrokerSyncErrorCodeText(run.errorCode, t)}
+                              {resolveBrokerSyncErrorCodeText(
+                                run.errorCode,
+                                t,
+                                run.provider,
+                              )}
                             </p>
                           )}
                           <div className="text-[11px] text-fg-muted tabular-nums">

@@ -5,6 +5,7 @@ import {
   type BrokerCashflowType,
   type BrokerPendingItem,
   type BrokerPendingRecordKind,
+  type BrokerProvider,
   type BrokerSyncErrorCode,
   type BrokerValidationErrorCode,
   type PendingItemDraftPatch,
@@ -60,9 +61,18 @@ const KNOWN_SYNC_ERROR_CODES = new Set<string>([
 export function resolveBrokerSyncErrorCodeText(
   code: string | null | undefined,
   t: TFunction,
+  provider?: BrokerProvider,
 ): string {
   if (!code || !KNOWN_SYNC_ERROR_CODES.has(code)) {
     return t('brokerSync.errors.generic');
+  }
+  if (code === 'TOKEN_EXPIRED') {
+    if (provider === 'FUTU') {
+      return t('brokerSync.errors.FUTU_TOKEN_EXPIRED');
+    }
+    if (provider === 'IBKR') {
+      return t('brokerSync.errors.IBKR_TOKEN_EXPIRED');
+    }
   }
   return t(`brokerSync.errors.${code}`);
 }
@@ -70,8 +80,9 @@ export function resolveBrokerSyncErrorCodeText(
 export function resolveBrokerSyncErrorMessage(
   error: unknown,
   t: TFunction,
+  provider?: BrokerProvider,
 ): string {
-  return resolveBrokerSyncErrorCodeText(apiErrorCode(error), t);
+  return resolveBrokerSyncErrorCodeText(apiErrorCode(error), t, provider);
 }
 
 export function resolveValidationErrorText(

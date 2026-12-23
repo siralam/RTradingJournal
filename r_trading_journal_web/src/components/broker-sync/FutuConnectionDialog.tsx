@@ -1,13 +1,10 @@
 import { useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  Check,
   ChevronDown,
   ChevronRight,
-  Copy,
   Eye,
   EyeOff,
-  KeyRound,
   Loader2,
   Trash2,
 } from 'lucide-react';
@@ -22,7 +19,6 @@ import {
 } from '../../utils/api';
 import {
   useDeleteFutuConnection,
-  useGenerateFutuKeyPair,
   useTestFutuConnection,
   useUpsertFutuConnection,
 } from '../../hooks';
@@ -63,7 +59,6 @@ function FutuConnectionDialogBody({
 }: Omit<FutuConnectionDialogProps, 'open'>) {
   const { t } = useTranslation();
   const dialog = useDialog();
-  const generateKeyPair = useGenerateFutuKeyPair();
   const upsertConnection = useUpsertFutuConnection();
   const testConnection = useTestFutuConnection();
   const deleteConnection = useDeleteFutuConnection();
@@ -73,14 +68,8 @@ function FutuConnectionDialogBody({
 
   const [appKey, setAppKey] = useState('');
   const [showAppKey, setShowAppKey] = useState(false);
-  const [publicKeyPem, setPublicKeyPem] = useState(
-    () => savedConfig?.publicKeyPem ?? '',
-  );
   const [privateKeyPem, setPrivateKeyPem] = useState('');
-  const [hasGeneratedKey, setHasGeneratedKey] = useState(false);
-  const [manualKeyOpen, setManualKeyOpen] = useState(false);
   const [showPrivateKey, setShowPrivateKey] = useState(false);
-  const [copiedPublicKey, setCopiedPublicKey] = useState(false);
 
   const [accounts, setAccounts] = useState<FutuAuthorizedAccount[]>(
     () => savedConfig?.authorizedAccounts ?? [],
@@ -107,7 +96,6 @@ function FutuConnectionDialogBody({
   } | null>(null);
 
   const busy =
-    generateKeyPair.isPending ||
     upsertConnection.isPending ||
     testConnection.isPending ||
     deleteConnection.isPending;
@@ -125,33 +113,6 @@ function FutuConnectionDialogBody({
       });
     }
     return null;
-  };
-
-  const handleGenerateKeyPair = async () => {
-    setError(null);
-    setTestResult(null);
-    setCopiedPublicKey(false);
-    try {
-      const pair = await generateKeyPair.mutateAsync();
-      setPublicKeyPem(pair.publicKeyPem);
-      setPrivateKeyPem(pair.privateKeyPem);
-      setHasGeneratedKey(true);
-      setManualKeyOpen(false);
-      setShowPrivateKey(false);
-    } catch (err) {
-      setError(resolveBrokerSyncErrorMessage(err, t));
-    }
-  };
-
-  const handleCopyPublicKey = async () => {
-    if (!publicKeyPem) return;
-    try {
-      await navigator.clipboard.writeText(publicKeyPem);
-      setCopiedPublicKey(true);
-      setTimeout(() => setCopiedPublicKey(false), 2000);
-    } catch {
-      setError(t('brokerSync.futuDialog.copyFailed'));
-    }
   };
 
   const toggleAccountSelection = (accountId: string, checked: boolean) => {
@@ -211,7 +172,7 @@ function FutuConnectionDialogBody({
       setTestResult({
         ok: false,
         message: t('brokerSync.futuDialog.testFailed', {
-          reason: resolveBrokerSyncErrorMessage(err, t),
+          reason: resolveBrokerSyncErrorMessage(err, t, 'FUTU'),
         }),
       });
     }
@@ -252,13 +213,12 @@ function FutuConnectionDialogBody({
       });
       setAppKey('');
       setPrivateKeyPem('');
-      setHasGeneratedKey(false);
       setShowAppKey(false);
       setShowPrivateKey(false);
       dialog.success(t('brokerSync.futuDialog.saveSuccess'));
       onOpenChange(false);
     } catch (err) {
-      setError(resolveBrokerSyncErrorMessage(err, t));
+      setError(resolveBrokerSyncErrorMessage(err, t, 'FUTU'));
     }
   };
 
@@ -281,7 +241,7 @@ function FutuConnectionDialogBody({
       dialog.success(t('brokerSync.futuDialog.disconnectSuccess'));
       onOpenChange(false);
     } catch (err) {
-      setError(resolveBrokerSyncErrorMessage(err, t));
+      setError(resolveBrokerSyncErrorMessage(err, t, 'FUTU'));
     }
   };
 
@@ -323,10 +283,8 @@ function FutuConnectionDialogBody({
         </button>
         {checklistOpen && (
           <ol className="list-decimal list-inside space-y-1.5 border-t border-border px-3 py-3 text-xs text-fg-subtle leading-relaxed">
-            <li>{t('brokerSync.futuDialog.checklistStep1')}</li>
-            <li>{t('brokerSync.futuDialog.checklistStep2')}</li>
             <li>
-              {t('brokerSync.futuDialog.checklistStep3Prefix')}{' '}
+              {t('brokerSync.futuDialog.checklistStep1Prefix')}{' '}
               <a
                 href="https://open.futunn.com/dashboard"
                 target="_blank"
@@ -335,163 +293,13 @@ function FutuConnectionDialogBody({
               >
                 open.futunn.com/dashboard
               </a>{' '}
-              {t('brokerSync.futuDialog.checklistStep3Suffix')}
+              {t('brokerSync.futuDialog.checklistStep1Suffix')}
             </li>
+            <li>{t('brokerSync.futuDialog.checklistStep2')}</li>
+            <li>{t('brokerSync.futuDialog.checklistStep3')}</li>
             <li>{t('brokerSync.futuDialog.checklistStep4')}</li>
             <li>{t('brokerSync.futuDialog.checklistStep5')}</li>
           </ol>
-        )}
-      </div>
-
-      <div className="space-y-3 rounded-lg border border-border p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="space-y-0.5">
-            <div className="text-sm font-medium text-fg">
-              {t('brokerSync.futuDialog.keyPairTitle')}
-            </div>
-            <p className="text-xs text-fg-muted">
-              {t('brokerSync.futuDialog.keyPairDesc')}
-            </p>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={busy}
-            onClick={() => void handleGenerateKeyPair()}
-          >
-            {generateKeyPair.isPending ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <KeyRound className="w-4 h-4" />
-            )}
-            {t('brokerSync.futuDialog.generateKeyPair')}
-          </Button>
-        </div>
-
-        {publicKeyPem && (
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <Label htmlFor="futu-public-key">
-                {hasGeneratedKey
-                  ? t('brokerSync.futuDialog.publicKeyLabel')
-                  : t('brokerSync.futuDialog.savedPublicKeyLabel')}
-              </Label>
-              <Button
-                type="button"
-                size="sm"
-                variant="quiet"
-                onClick={() => void handleCopyPublicKey()}
-              >
-                {copiedPublicKey ? (
-                  <>
-                    <Check className="w-3.5 h-3.5" />
-                    {t('brokerSync.futuDialog.copied')}
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" />
-                    {t('brokerSync.futuDialog.copyPublicKey')}
-                  </>
-                )}
-              </Button>
-            </div>
-            <Textarea
-              id="futu-public-key"
-              readOnly
-              rows={3}
-              value={publicKeyPem}
-              className="font-mono text-xs resize-none bg-surface-sunken/50"
-            />
-          </div>
-        )}
-
-        {hasGeneratedKey && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-surface-sunken/40 px-2.5 py-2 text-xs text-fg-subtle">
-            <span>{t('brokerSync.futuDialog.generatedKeyReady')}</span>
-            <button
-              type="button"
-              onClick={() => {
-                setManualKeyOpen((v) => !v);
-                setShowPrivateKey(false);
-              }}
-              className="text-primary hover:underline font-medium"
-            >
-              {manualKeyOpen
-                ? t('brokerSync.futuDialog.hidePrivateKeyInput')
-                : t('brokerSync.futuDialog.pasteManualKey')}
-            </button>
-          </div>
-        )}
-
-        {!hasGeneratedKey && (
-          <button
-            type="button"
-            onClick={() => setManualKeyOpen((v) => !v)}
-            className="text-xs font-medium text-primary hover:underline"
-          >
-            {manualKeyOpen
-              ? t('brokerSync.futuDialog.hidePrivateKeyInput')
-              : t('brokerSync.futuDialog.pasteManualKey')}
-          </button>
-        )}
-
-        {manualKeyOpen && (
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <Label htmlFor="futu-private-key">
-                {t('brokerSync.futuDialog.privateKeyLabel')}
-              </Label>
-              <button
-                type="button"
-                disabled={busy}
-                aria-label={t(
-                  showPrivateKey
-                    ? 'brokerSync.futuDialog.hidePrivateKey'
-                    : 'brokerSync.futuDialog.showPrivateKey',
-                )}
-                onClick={() => setShowPrivateKey((v) => !v)}
-                className="inline-flex items-center gap-1 text-xs text-fg-muted hover:text-fg transition-colors"
-              >
-                {showPrivateKey ? (
-                  <EyeOff className="w-3.5 h-3.5" />
-                ) : (
-                  <Eye className="w-3.5 h-3.5" />
-                )}
-                {t(
-                  showPrivateKey
-                    ? 'brokerSync.futuDialog.hidePrivateKey'
-                    : 'brokerSync.futuDialog.showPrivateKey',
-                )}
-              </button>
-            </div>
-            <Textarea
-              id="futu-private-key"
-              autoComplete="new-password"
-              spellCheck={false}
-              autoCorrect="off"
-              autoCapitalize="none"
-              rows={4}
-              maxLength={FUTU_PRIVATE_KEY_MAX_LENGTH}
-              value={privateKeyPem}
-              onChange={(e) => {
-                setPrivateKeyPem(e.target.value);
-                setHasGeneratedKey(false);
-              }}
-              placeholder={
-                isConnected
-                  ? t('brokerSync.futuDialog.privateKeyPlaceholderSaved')
-                  : t('brokerSync.futuDialog.privateKeyPlaceholderNew')
-              }
-              disabled={busy}
-              className="font-mono text-xs"
-              style={
-                !showPrivateKey && privateKeyPem
-                  ? MASKED_TEXTAREA_STYLE
-                  : undefined
-              }
-            />
-          </div>
         )}
       </div>
 
@@ -538,6 +346,60 @@ function FutuConnectionDialogBody({
             )}
           </button>
         </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor="futu-private-key">
+            {t('brokerSync.futuDialog.privateKeyLabel')}
+          </Label>
+          <button
+            type="button"
+            disabled={busy}
+            aria-label={t(
+              showPrivateKey
+                ? 'brokerSync.futuDialog.hidePrivateKey'
+                : 'brokerSync.futuDialog.showPrivateKey',
+            )}
+            onClick={() => setShowPrivateKey((v) => !v)}
+            className="inline-flex items-center gap-1 text-xs text-fg-muted hover:text-fg transition-colors"
+          >
+            {showPrivateKey ? (
+              <EyeOff className="w-3.5 h-3.5" />
+            ) : (
+              <Eye className="w-3.5 h-3.5" />
+            )}
+            {t(
+              showPrivateKey
+                ? 'brokerSync.futuDialog.hidePrivateKey'
+                : 'brokerSync.futuDialog.showPrivateKey',
+            )}
+          </button>
+        </div>
+        <Textarea
+          id="futu-private-key"
+          autoComplete="new-password"
+          spellCheck={false}
+          autoCorrect="off"
+          autoCapitalize="none"
+          rows={4}
+          maxLength={FUTU_PRIVATE_KEY_MAX_LENGTH}
+          value={privateKeyPem}
+          onChange={(e) => setPrivateKeyPem(e.target.value)}
+          placeholder={
+            isConnected
+              ? t('brokerSync.futuDialog.privateKeyPlaceholderSaved')
+              : t('brokerSync.futuDialog.privateKeyPlaceholderNew')
+          }
+          disabled={busy}
+          className="font-mono text-xs"
+          style={
+            !showPrivateKey && privateKeyPem ? MASKED_TEXTAREA_STYLE : undefined
+          }
+        />
+        <p className="text-xs text-fg-muted">
+          {t('brokerSync.futuDialog.privateKeyHint')}
+        </p>
       </div>
 
       {accounts.length > 0 && (

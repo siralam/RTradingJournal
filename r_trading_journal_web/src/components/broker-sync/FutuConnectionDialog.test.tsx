@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { BrokerConnection } from '../../utils/api';
+import { ApiError, type BrokerConnection } from '../../utils/api';
 
-const mockGenerateKeyPair = vi.fn();
 const mockTestConnection = vi.fn();
 const mockUpsertConnection = vi.fn();
 const mockDeleteConnection = vi.fn();
@@ -10,10 +9,6 @@ const mockDialogSuccess = vi.fn();
 const mockShowDialog = vi.fn();
 
 vi.mock('../../hooks', () => ({
-  useGenerateFutuKeyPair: () => ({
-    mutateAsync: mockGenerateKeyPair,
-    isPending: false,
-  }),
   useTestFutuConnection: () => ({
     mutateAsync: mockTestConnection,
     isPending: false,
@@ -99,19 +94,13 @@ const connectedFutu: BrokerConnection = {
 describe('FutuConnectionDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    Object.assign(navigator, {
-      clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
-    });
   });
 
-  it('generates Ed25519 key pair, copies public key, tests accounts, and saves selected accounts', async () => {
-    const publicKeyPem =
-      '-----BEGIN PUBLIC KEY-----\nPUB_TEST\n-----END PUBLIC KEY-----';
+  it('pastes AppKey ID and private key, tests accounts, and saves selected accounts', async () => {
     const privateKeyPem =
       '-----BEGIN PRIVATE KEY-----\nPRIV_TEST\n-----END PRIVATE KEY-----';
     const appKey = 'TEST_FUTU_APP_KEY_12345';
 
-    mockGenerateKeyPair.mockResolvedValue({ publicKeyPem, privateKeyPem });
     mockTestConnection.mockResolvedValue({
       ok: true,
       accounts: connectedFutu.providerConfig!.authorizedAccounts,
@@ -132,33 +121,16 @@ describe('FutuConnectionDialog', () => {
     });
     expect(checklistToggle).toHaveAttribute('aria-expanded', 'true');
 
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'brokerSync.futuDialog.generateKeyPair',
-      }),
-    );
-
-    const pubTextarea = (await screen.findByLabelText(
-      'brokerSync.futuDialog.publicKeyLabel',
-    )) as HTMLTextAreaElement;
-    expect(pubTextarea.value).toBe(publicKeyPem);
-    expect(
-      screen.getByText('brokerSync.futuDialog.generatedKeyReady'),
-    ).toBeInTheDocument();
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'brokerSync.futuDialog.copyPublicKey',
-      }),
-    );
-    await waitFor(() =>
-      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(publicKeyPem),
-    );
-
     fireEvent.change(
       screen.getByLabelText('brokerSync.futuDialog.appKeyLabel'),
       {
         target: { value: appKey },
+      },
+    );
+    fireEvent.change(
+      screen.getByLabelText('brokerSync.futuDialog.privateKeyLabel'),
+      {
+        target: { value: privateKeyPem },
       },
     );
 
@@ -191,6 +163,46 @@ describe('FutuConnectionDialog', () => {
       autoSyncEnabled: true,
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('uses the Futu-specific error message on TOKEN_EXPIRED during test connection', async () => {
+    mockTestConnection.mockRejectedValue(
+      new ApiError(422, 'Rejected', { errorCode: 'TOKEN_EXPIRED' }),
+    );
+
+    render(
+      <FutuConnectionDialog
+        open
+        onOpenChange={vi.fn()}
+        connection={connectedFutu}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'brokerSync.actions.testConnection' }),
+    );
+    await waitFor(() => expect(mockTestConnection).toHaveBeenCalledTimes(1));
+    expect(
+      await screen.findByText('brokerSync.futuDialog.testFailed'),
+    ).toBeInTheDocument();
+    // Ensure provider-aware helper resolves to FUTU_TOKEN_EXPIRED rather than generic/IBKR.
+    const { resolveBrokerSyncErrorMessage } =
+      await import('./brokerSyncFormat');
+    const keySpy = vi.fn((k: string) => k);
+    expect(
+      resolveBrokerSyncErrorMessage(
+        new ApiError(422, 'Rejected', { errorCode: 'TOKEN_EXPIRED' }),
+        keySpy as never,
+        'FUTU',
+      ),
+    ).toBe('brokerSync.errors.FUTU_TOKEN_EXPIRED');
+    expect(
+      resolveBrokerSyncErrorMessage(
+        new ApiError(422, 'Rejected', { errorCode: 'TOKEN_EXPIRED' }),
+        keySpy as never,
+        'IBKR',
+      ),
+    ).toBe('brokerSync.errors.IBKR_TOKEN_EXPIRED');
   });
 
   it('collapses checklist when connected and confirms before disconnecting', async () => {
