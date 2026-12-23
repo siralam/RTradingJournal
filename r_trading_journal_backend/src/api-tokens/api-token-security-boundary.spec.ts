@@ -80,8 +80,9 @@ const EXPECTED_API_TOKEN_ROUTES: Readonly<Record<string, ApiTokenScope>> = {
   'RecurringFxConversionsController.delete': 'journal:write',
   'RecurringFxConversionsController.regenerate': 'journal:write',
 
-  // Broker Sync (excludes `BrokerConnectionController` — Flex token routes stay JWT-only)
+  // Broker Sync (excludes `BrokerConnectionController` — broker credential routes stay JWT-only)
   'BrokerSyncController.triggerSync': 'broker:sync',
+  'BrokerSyncController.triggerFutuSync': 'broker:sync',
   'BrokerSyncController.listRuns': 'broker:sync',
   'BrokerSyncController.listPending': 'broker:sync',
   'BrokerSyncController.updatePending': 'broker:sync',

@@ -1,6 +1,11 @@
-import { BrokerPendingRecordKind, BrokerTargetMode } from '@prisma/client';
+import {
+  AssetType,
+  BrokerPendingRecordKind,
+  BrokerTargetMode,
+} from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StockIdentityResolver } from '../market-data/stock-identity.resolver';
+import { CryptoLivePriceRouter } from '../market-data/crypto-live-price.router';
 import { BrokerValidationError } from './broker-sync.constants';
 import { BrokerItemResolverService } from './broker-item-resolver.service';
 import { mapIbkrListingExchange } from './ibkr/ibkr-exchange-map';
@@ -9,25 +14,37 @@ import type {
   StagedDividendDraft,
   StagedFxConversionDraft,
   StagedTradeDraft,
-} from './ibkr/ibkr-flex.types';
+} from './broker-sync.types';
 
 function makeResolver() {
   const positionFindFirst = jest.fn();
   const tagFindMany = jest.fn();
+  const cryptoAssetFindFirst = jest.fn();
   const resolveStockIdentity = jest.fn();
+  const isLivePriceable = jest.fn();
   const prisma = {
     position: { findFirst: positionFindFirst },
     tag: { findMany: tagFindMany },
+    cryptoAsset: { findFirst: cryptoAssetFindFirst },
   } as unknown as PrismaService;
   const stockIdentity = {
     resolveStockIdentity,
   } as unknown as StockIdentityResolver;
+  const cryptoLivePrices = {
+    isLivePriceable,
+  } as unknown as CryptoLivePriceRouter;
 
   return {
-    service: new BrokerItemResolverService(prisma, stockIdentity),
+    service: new BrokerItemResolverService(
+      prisma,
+      stockIdentity,
+      cryptoLivePrices,
+    ),
     positionFindFirst,
     tagFindMany,
+    cryptoAssetFindFirst,
     resolveStockIdentity,
+    isLivePriceable,
   };
 }
 
@@ -294,5 +311,112 @@ describe('BrokerItemResolverService', () => {
       BrokerValidationError.INVALID_FX_PAIR,
     ]);
     expect(res.targetMode).toBeNull();
+  });
+
+  it('resolves live-priceable CRYPTO trades and rejects missing or unpriceable coins', async () => {
+    const h = makeResolver();
+    h.cryptoAssetFindFirst.mockResolvedValueOnce({
+      id: 'btc-1',
+      symbol: 'btc',
+    });
+    h.isLivePriceable.mockResolvedValueOnce(true);
+    h.positionFindFirst.mockResolvedValueOnce(null);
+
+    const created = await h.service.resolveAndValidateDraft({
+      userId: 'u1',
+      portfolioId: 'p1',
+      recordKind: BrokerPendingRecordKind.TRADE,
+      draft: baseTrade({
+        assetType: 'CRYPTO',
+        symbol: 'btc',
+        listingExchange: null,
+        currency: 'USD',
+        quantity: '0.25',
+        price: '95000',
+        fees: '0',
+      }),
+      now: FIXED_NOW,
+    });
+    expect(created.validationErrors).toEqual([]);
+    expect(created.targetMode).toBe(BrokerTargetMode.CREATE_NEW);
+    expect(created.newPositionGroupKey).toBe('new:CRYPTO:BTC:USD');
+    expect(created.resolvedCrypto).toEqual({ id: 'btc-1', symbol: 'BTC' });
+    expect(created.resolvedStock).toBeNull();
+
+    h.cryptoAssetFindFirst.mockResolvedValueOnce({
+      id: 'btc-1',
+      symbol: 'BTC',
+    });
+    h.isLivePriceable.mockResolvedValueOnce(true);
+    h.positionFindFirst.mockResolvedValueOnce({ id: 'pos-btc-1' });
+    const matched = await h.service.resolveAndValidateDraft({
+      userId: 'u1',
+      portfolioId: 'p1',
+      recordKind: BrokerPendingRecordKind.TRADE,
+      draft: baseTrade({
+        assetType: 'CRYPTO',
+        symbol: 'BTC',
+        listingExchange: null,
+        currency: 'USD',
+      }),
+      now: FIXED_NOW,
+    });
+    expect(matched.targetMode).toBe(BrokerTargetMode.EXISTING_POSITION);
+    expect(matched.targetPositionId).toBe('pos-btc-1');
+    expect(h.positionFindFirst).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          assetType: AssetType.CRYPTO,
+          cryptoAssetId: 'btc-1',
+        }) as unknown,
+      }),
+    );
+
+    h.cryptoAssetFindFirst.mockResolvedValueOnce({
+      id: 'doge-unmapped',
+      symbol: 'DOGE',
+    });
+    h.isLivePriceable.mockResolvedValueOnce(false);
+    const unpriceable = await h.service.resolveAndValidateDraft({
+      userId: 'u1',
+      portfolioId: 'p1',
+      recordKind: BrokerPendingRecordKind.TRADE,
+      draft: baseTrade({
+        assetType: 'CRYPTO',
+        symbol: 'DOGE',
+        listingExchange: null,
+        currency: 'USD',
+      }),
+      now: FIXED_NOW,
+    });
+    expect(unpriceable.validationErrors).toContain(
+      BrokerValidationError.INVALID_CRYPTO_SYMBOL,
+    );
+  });
+
+  it('falls back to mapFutuExchange for Futu-only exchange hints like SH', async () => {
+    const h = makeResolver();
+    h.resolveStockIdentity.mockResolvedValue({
+      kind: 'match',
+      canonicalSymbol: '600519.SS',
+      exchangeId: 'ex-ss',
+      exchangeName: 'Shanghai Stock Exchange',
+    });
+    h.positionFindFirst.mockResolvedValue(null);
+
+    await h.service.resolveAndValidateDraft({
+      userId: 'u1',
+      portfolioId: 'p1',
+      recordKind: BrokerPendingRecordKind.TRADE,
+      draft: baseTrade({
+        symbol: '600519.SS',
+        listingExchange: 'SH',
+        currency: 'CNY',
+      }),
+      now: FIXED_NOW,
+    });
+    expect(h.resolveStockIdentity).toHaveBeenCalledWith('600519.SS', 'CNY', {
+      exchangeCodeHint: 'SS',
+    });
   });
 });

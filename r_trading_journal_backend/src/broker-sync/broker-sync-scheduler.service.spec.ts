@@ -14,6 +14,9 @@ import { BrokerCredentialCipher } from './crypto/broker-credential.cipher';
 import { BrokerConnectionService } from './broker-connection.service';
 import { BrokerItemResolverService } from './broker-item-resolver.service';
 import { IbkrFlexApiError, IbkrFlexClient } from './ibkr/ibkr-flex.client';
+import { IbkrSyncAdapter } from './ibkr/ibkr-sync.adapter';
+import { FutuSyncAdapter } from './futu/futu-sync.adapter';
+import { FutuOpenApiClient } from './futu/futu-openapi.client';
 import {
   BrokerSyncService,
   computeIncrementalSyncWindow,
@@ -124,6 +127,7 @@ function makeSyncServiceHarness() {
   const connFindUnique = jest.fn().mockResolvedValue({
     encryptedToken: 'enc-1',
     flexQueryId: '10001',
+    providerConfig: null,
     lastSyncStatus: BrokerConnectionStatus.OK,
   });
   const connUpdate = jest.fn();
@@ -154,6 +158,8 @@ function makeSyncServiceHarness() {
 
   const fetchActivityXmlForRange = jest.fn();
   const ibkrClient = { fetchActivityXmlForRange } as unknown as IbkrFlexClient;
+  const ibkrAdapter = new IbkrSyncAdapter(ibkrClient);
+  const futuAdapter = new FutuSyncAdapter({} as FutuOpenApiClient);
 
   const itemResolver = {
     resolveAndValidateDraft: jest.fn(({ draft }: { draft: unknown }) =>
@@ -164,6 +170,7 @@ function makeSyncServiceHarness() {
         targetPositionId: null,
         newPositionGroupKey: 'new:AAPL:USD',
         resolvedStock: null,
+        resolvedCrypto: null,
       }),
     ),
   } as unknown as BrokerItemResolverService;
@@ -175,9 +182,10 @@ function makeSyncServiceHarness() {
     service: new BrokerSyncService(
       prisma,
       {} as BrokerConnectionService,
-      ibkrClient,
       itemResolver,
       notifications,
+      ibkrAdapter,
+      futuAdapter,
     ),
     fetchActivityXmlForRange,
     connFindUnique,
@@ -216,12 +224,42 @@ describe('BrokerSyncSchedulerService', () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-12-22T06:15:00.000Z'));
     const h = makeSchedulerHarness();
     h.connFindMany.mockResolvedValue([
-      { id: 'c1', userId: 'u1', portfolioId: 'p1' },
-      { id: 'c2', userId: 'u2', portfolioId: 'p2' },
-      { id: 'c3', userId: 'u3', portfolioId: 'p3' },
-      { id: 'c4', userId: 'u4', portfolioId: 'p4' },
-      { id: 'c5', userId: 'u5', portfolioId: 'p5' },
-      { id: 'c6', userId: 'u6', portfolioId: 'p6' },
+      {
+        id: 'c1',
+        userId: 'u1',
+        portfolioId: 'p1',
+        provider: BrokerProvider.IBKR,
+      },
+      {
+        id: 'c2',
+        userId: 'u2',
+        portfolioId: 'p2',
+        provider: BrokerProvider.IBKR,
+      },
+      {
+        id: 'c3',
+        userId: 'u3',
+        portfolioId: 'p3',
+        provider: BrokerProvider.IBKR,
+      },
+      {
+        id: 'c4',
+        userId: 'u4',
+        portfolioId: 'p4',
+        provider: BrokerProvider.IBKR,
+      },
+      {
+        id: 'c5',
+        userId: 'u5',
+        portfolioId: 'p5',
+        provider: BrokerProvider.FUTU,
+      },
+      {
+        id: 'c6',
+        userId: 'u6',
+        portfolioId: 'p6',
+        provider: BrokerProvider.IBKR,
+      },
     ]);
 
     const c1 = makeConnection({
@@ -246,6 +284,8 @@ describe('BrokerSyncSchedulerService', () => {
       id: 'c5',
       userId: 'u5',
       portfolioId: 'p5',
+      provider: BrokerProvider.FUTU,
+      flexQueryId: null,
       lastSyncCursorDate: null,
     });
     const c6 = makeConnection({
@@ -328,13 +368,17 @@ describe('BrokerSyncSchedulerService', () => {
     ]);
     expect(h.connFindMany).toHaveBeenCalledWith({
       where: {
-        provider: BrokerProvider.IBKR,
         autoSyncEnabled: true,
         lastSyncStatus: BrokerConnectionStatus.OK,
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      select: { id: true, userId: true, portfolioId: true },
+      select: { id: true, userId: true, portfolioId: true, provider: true },
     });
+    expect(h.getDecryptedConnectionForSync).toHaveBeenCalledWith(
+      'u5',
+      BrokerProvider.FUTU,
+      'p5',
+    );
   });
 
   it('skips daily auto-sync when credential encryption is not configured', async () => {
@@ -511,8 +555,8 @@ describe('BrokerSyncService notifications', () => {
       },
     });
     expect(h.createForUser).toHaveBeenCalledWith('u1', {
-      title: 'IBKR 權杖已過期',
-      body: '您的 IBKR Flex 權杖已過期，自動同步已暫停。請更新權杖以恢復同步。',
+      title: 'IBKR 憑證已過期或失效',
+      body: '您的IBKR Flex 權杖已過期或驗證失敗，自動同步已暫停。請更新憑證以恢復同步。',
       url: '/broker-sync',
     });
 
@@ -529,8 +573,8 @@ describe('BrokerSyncService notifications', () => {
       '2026-12-22',
     );
     expect(h.createForUser).toHaveBeenCalledWith('u1', {
-      title: 'IBKR token expired',
-      body: 'Your IBKR Flex token has expired and auto-sync is paused. Update your token to resume syncing.',
+      title: 'IBKR credentials expired',
+      body: 'Your IBKR Flex token has expired or failed verification and auto-sync is paused. Update your credentials to resume syncing.',
       url: '/broker-sync',
     });
 
@@ -539,6 +583,7 @@ describe('BrokerSyncService notifications', () => {
     h.connFindUnique.mockResolvedValueOnce({
       encryptedToken: 'enc-1',
       flexQueryId: '10001',
+      providerConfig: null,
       lastSyncStatus: BrokerConnectionStatus.TOKEN_EXPIRED,
     });
     h.fetchActivityXmlForRange.mockRejectedValueOnce(

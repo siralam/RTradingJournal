@@ -16,10 +16,17 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
-import { BrokerSyncError, IbkrFlexError } from './broker-sync.constants';
+import {
+  BrokerSyncError,
+  BrokerValidationError,
+  IbkrFlexError,
+} from './broker-sync.constants';
 import { BrokerConnectionService } from './broker-connection.service';
 import { BrokerItemResolverService } from './broker-item-resolver.service';
 import { IbkrFlexApiError, IbkrFlexClient } from './ibkr/ibkr-flex.client';
+import { IbkrSyncAdapter } from './ibkr/ibkr-sync.adapter';
+import { FutuSyncAdapter } from './futu/futu-sync.adapter';
+import { FutuOpenApiClient } from './futu/futu-openapi.client';
 import { BrokerSyncService } from './broker-sync.service';
 
 const makeConnection = (
@@ -53,6 +60,7 @@ function makeService() {
   const connFindUnique = jest.fn().mockResolvedValue({
     encryptedToken: 'enc',
     flexQueryId: '12345',
+    providerConfig: null,
     lastSyncStatus: BrokerConnectionStatus.OK,
   });
   const itemFindMany = jest.fn();
@@ -108,6 +116,8 @@ function makeService() {
   const ibkrClient = {
     fetchActivityXmlForRange: jest.fn(),
   } as unknown as IbkrFlexClient;
+  const ibkrAdapter = new IbkrSyncAdapter(ibkrClient);
+  const futuAdapter = new FutuSyncAdapter({} as FutuOpenApiClient);
 
   const resolveAndValidateDraft = jest.fn();
   const itemResolver = {
@@ -118,9 +128,10 @@ function makeService() {
     service: new BrokerSyncService(
       prisma,
       connectionService,
-      ibkrClient,
       itemResolver,
       notifications,
+      ibkrAdapter,
+      futuAdapter,
     ),
     runCreate,
     runUpdate,
@@ -170,7 +181,7 @@ describe('BrokerSyncService', () => {
 
     let caught: unknown;
     try {
-      await h.service.triggerSync('u1', {});
+      await h.service.triggerSync('u1', BrokerProvider.IBKR, {});
     } catch (err) {
       caught = err;
     }
@@ -184,17 +195,19 @@ describe('BrokerSyncService', () => {
     const h = makeService();
 
     await expect(
-      h.service.triggerSync('u1', { fromDate: '2026-01-01' }),
+      h.service.triggerSync('u1', BrokerProvider.IBKR, {
+        fromDate: '2026-01-01',
+      }),
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(
-      h.service.triggerSync('u1', {
+      h.service.triggerSync('u1', BrokerProvider.IBKR, {
         fromDate: '2026-02-01',
         toDate: '2026-01-01',
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     let caught: unknown;
     try {
-      await h.service.triggerSync('u1', {
+      await h.service.triggerSync('u1', BrokerProvider.IBKR, {
         fromDate: '2015-01-01',
         toDate: '2026-01-01',
       });
@@ -677,5 +690,77 @@ describe('BrokerSyncService', () => {
     ];
     expect(divArgs[0].explicitTarget).toBe(false);
     expect(divArgs[0].targetMode).toBeNull();
+  });
+
+  it('preserves CURRENCY_UNCONFIRMED until PATCH explicitly includes draft.currency', async () => {
+    const h = makeService();
+    const baseItem = {
+      id: 'cl-1',
+      userId: 'u1',
+      portfolioId: 'p1',
+      connectionId: 'conn-futu',
+      syncRunId: 'run-1',
+      externalId: 'futu:cashlog:acc:h1',
+      recordKind: BrokerPendingRecordKind.CASHFLOW,
+      status: BrokerPendingItemStatus.PENDING,
+      connection: { provider: BrokerProvider.FUTU },
+      rawPayload: {},
+      draftPayload: {
+        recordKind: 'CASHFLOW',
+        date: '2026-12-15T12:00:00.000Z',
+        type: 'DEPOSIT',
+        amount: '1000',
+        currency: 'HKD',
+        symbol: null,
+        description: 'Wire deposit',
+        remarks: null,
+      },
+      targetMode: null,
+      targetPositionId: null,
+      newPositionGroupKey: null,
+      validationErrors: [BrokerValidationError.CURRENCY_UNCONFIRMED],
+      committedEntityType: null,
+      committedEntityId: null,
+      resolvedAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    h.resolveAndValidateDraft.mockImplementation(
+      ({ draft }: { draft: unknown }) =>
+        Promise.resolve({
+          draft,
+          validationErrors: [],
+          targetMode: null,
+          targetPositionId: null,
+          newPositionGroupKey: null,
+          resolvedStock: null,
+          resolvedCrypto: null,
+        }),
+    );
+    h.itemUpdateMany.mockResolvedValue({ count: 1 });
+    h.itemFindFirstOrThrow.mockResolvedValue(baseItem);
+
+    // Edit amount only -> CURRENCY_UNCONFIRMED stays.
+    h.itemFindFirst.mockResolvedValueOnce(baseItem);
+    await h.service.updatePendingItem('u1', 'cl-1', {
+      draft: { amount: '1200' },
+    });
+    const firstUpdate = h.itemUpdateMany.mock.calls[0] as [
+      { data: { validationErrors: string[] } },
+    ];
+    expect(firstUpdate[0].data.validationErrors).toEqual([
+      BrokerValidationError.CURRENCY_UNCONFIRMED,
+    ]);
+
+    // Explicitly include currency (even unchanged) -> CURRENCY_UNCONFIRMED clears.
+    h.itemUpdateMany.mockClear();
+    h.itemFindFirst.mockResolvedValueOnce(baseItem);
+    await h.service.updatePendingItem('u1', 'cl-1', {
+      draft: { currency: 'HKD' },
+    });
+    const secondUpdate = h.itemUpdateMany.mock.calls[0] as [
+      { data: { validationErrors: string[] } },
+    ];
+    expect(secondUpdate[0].data.validationErrors).toEqual([]);
   });
 });

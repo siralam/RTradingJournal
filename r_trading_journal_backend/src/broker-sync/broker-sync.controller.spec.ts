@@ -33,8 +33,31 @@ describe('BrokerSync controllers (guards, throttle names, cross-tenant)', () => 
       Reflect.getMetadata(ALLOW_API_TOKEN_KEY, BrokerSyncController),
     ).toBeUndefined();
 
+    const connHandlers = [
+      'listConnections',
+      'getConnection',
+      'upsertConnection',
+      'testConnection',
+      'deleteConnection',
+      'getFutuConnection',
+      'generateFutuKeyPair',
+      'upsertFutuConnection',
+      'testFutuConnection',
+      'deleteFutuConnection',
+    ];
+    for (const method of connHandlers) {
+      const handler = (
+        BrokerConnectionController.prototype as unknown as Record<
+          string,
+          object
+        >
+      )[method];
+      expect(Reflect.getMetadata(ALLOW_API_TOKEN_KEY, handler)).toBeUndefined();
+    }
+
     const syncHandlers = [
       'triggerSync',
+      'triggerFutuSync',
       'listRuns',
       'listPending',
       'updatePending',
@@ -68,6 +91,12 @@ describe('BrokerSync controllers (guards, throttle names, cross-tenant)', () => 
       {
         ctrl: BrokerSyncController,
         proto: BrokerSyncController.prototype,
+        method: 'triggerFutuSync',
+        authGuard: JwtOrApiTokenGuard,
+      },
+      {
+        ctrl: BrokerSyncController,
+        proto: BrokerSyncController.prototype,
         method: 'approvePending',
         authGuard: JwtOrApiTokenGuard,
       },
@@ -75,6 +104,18 @@ describe('BrokerSync controllers (guards, throttle names, cross-tenant)', () => 
         ctrl: BrokerConnectionController,
         proto: BrokerConnectionController.prototype,
         method: 'testConnection',
+        authGuard: JwtAuthGuard,
+      },
+      {
+        ctrl: BrokerConnectionController,
+        proto: BrokerConnectionController.prototype,
+        method: 'generateFutuKeyPair',
+        authGuard: JwtAuthGuard,
+      },
+      {
+        ctrl: BrokerConnectionController,
+        proto: BrokerConnectionController.prototype,
+        method: 'testFutuConnection',
         authGuard: JwtAuthGuard,
       },
     ];

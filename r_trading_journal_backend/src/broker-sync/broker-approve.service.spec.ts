@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  AssetType,
   BrokerPendingItem,
   BrokerPendingItemStatus,
   BrokerPendingRecordKind,
@@ -12,6 +13,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { StockAssetService } from '../market-data/stock-asset.service';
 import { StockRefreshService } from '../market-data/stock-refresh.service';
+import { CryptoRefreshService } from '../market-data/crypto-refresh.service';
 import { BackfillService } from '../historical-data/backfill.service';
 import {
   BrokerSyncError,
@@ -95,8 +97,13 @@ function makeService() {
   const stockRefresh = {
     primeCacheIfMissing: jest.fn().mockResolvedValue(undefined),
   } as unknown as StockRefreshService;
+  const primeCryptoCache = jest.fn().mockResolvedValue(undefined);
+  const cryptoRefresh = {
+    primeCacheForAsset: primeCryptoCache,
+  } as unknown as CryptoRefreshService;
+  const backfillPrimeKey = jest.fn().mockResolvedValue(undefined);
   const backfill = {
-    primeKey: jest.fn().mockResolvedValue(undefined),
+    primeKey: backfillPrimeKey,
   } as unknown as BackfillService;
 
   return {
@@ -105,6 +112,7 @@ function makeService() {
       itemResolver,
       stockAsset,
       stockRefresh,
+      cryptoRefresh,
       backfill,
     ),
     prisma,
@@ -112,6 +120,8 @@ function makeService() {
     tx,
     resolveAndValidateDraft,
     registerFromPosition,
+    primeCryptoCache,
+    backfillPrimeKey,
   };
 }
 
@@ -347,6 +357,7 @@ describe('BrokerApproveService', () => {
       id: 'pos-aapl',
       ticker: 'AAPL',
       currency: 'USD',
+      assetType: AssetType.STOCK,
     });
     h.tx.transaction.create.mockResolvedValue({ id: 'txn-div' });
     h.tx.position.findUniqueOrThrow.mockResolvedValue({
@@ -420,5 +431,80 @@ describe('BrokerApproveService', () => {
     expect(createArgs[0].data.entryDate).toEqual(
       new Date('2026-12-10T08:00:00.000Z'),
     );
+  });
+
+  it('creates a CRYPTO position and primes crypto cache and backfill on approval', async () => {
+    const h = makeService();
+    const cryptoTrade = makePendingTrade(
+      'c-1',
+      'futu:crypto-order:acc1:o1',
+      '2026-12-10T10:00:00.000Z',
+      {
+        draftPayload: {
+          recordKind: 'TRADE',
+          assetType: 'CRYPTO',
+          date: '2026-12-10T10:00:00.000Z',
+          symbol: 'BTC',
+          listingExchange: null,
+          isin: null,
+          conid: null,
+          description: 'BTCUSD',
+          side: 'BUY',
+          quantity: '0.5',
+          price: '90000',
+          fees: '0',
+          currency: 'USD',
+          remarks: null,
+        },
+        newPositionGroupKey: 'new:CRYPTO:BTC:USD',
+      },
+    );
+    (h.prisma.brokerPendingItem.findMany as jest.Mock).mockResolvedValue([
+      cryptoTrade,
+    ]);
+    h.resolveAndValidateDraft.mockResolvedValue({
+      draft: cryptoTrade.draftPayload,
+      validationErrors: [],
+      targetMode: BrokerTargetMode.CREATE_NEW,
+      targetPositionId: null,
+      newPositionGroupKey: 'new:CRYPTO:BTC:USD',
+      resolvedStock: null,
+      resolvedCrypto: { id: 'btc-asset-1', symbol: 'BTC' },
+    });
+    h.tx.brokerPendingItem.updateMany.mockResolvedValue({ count: 1 });
+    h.tx.position.create.mockResolvedValue({
+      id: 'pos-btc',
+      ticker: 'BTC',
+      cryptoAssetId: 'btc-asset-1',
+      currency: 'USD',
+      assetType: AssetType.CRYPTO,
+    });
+    h.tx.transaction.create.mockResolvedValue({ id: 'txn-btc' });
+    h.tx.position.findUniqueOrThrow.mockResolvedValue({
+      id: 'pos-btc',
+      ticker: 'BTC',
+      assetType: AssetType.CRYPTO,
+      canonicalSymbol: null,
+    });
+    h.tx.transaction.findMany.mockResolvedValue([]);
+
+    const res = await h.service.approvePendingItems('u1', ['c-1']);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(res).toEqual({ approvedCount: 1, createdPositionCount: 1 });
+    const posArgs = h.tx.position.create.mock.calls[0] as [
+      {
+        data: { assetType: AssetType; cryptoAssetId: string; exchange: string };
+      },
+    ];
+    expect(posArgs[0].data).toMatchObject({
+      assetType: AssetType.CRYPTO,
+      cryptoAssetId: 'btc-asset-1',
+      exchange: '',
+    });
+    expect(h.primeCryptoCache).toHaveBeenCalledWith('BTC', 'btc-asset-1');
+    expect(h.backfillPrimeKey).toHaveBeenCalledWith('CRYPTO', 'btc-asset-1', {
+      syncTimeoutMs: expect.any(Number) as number,
+    });
   });
 });

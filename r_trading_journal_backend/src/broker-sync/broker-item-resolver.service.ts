@@ -10,6 +10,7 @@ import {
   StockIdentityResolver,
   type StockIdentity,
 } from '../market-data/stock-identity.resolver';
+import { CryptoLivePriceRouter } from '../market-data/crypto-live-price.router';
 import { Decimal, ZERO, isPlainDecimalString } from '../common/decimal';
 import { normalizeNumericTicker } from '../common/symbol';
 import { SUPPORTED_CURRENCIES } from '../portfolio/constants';
@@ -18,13 +19,14 @@ import {
   type BrokerValidationErrorCode,
 } from './broker-sync.constants';
 import { mapIbkrListingExchange } from './ibkr/ibkr-exchange-map';
+import { mapFutuExchange } from './futu/futu-market-map';
 import type {
   StagedBrokerDraft,
   StagedCashflowDraft,
   StagedDividendDraft,
   StagedFxConversionDraft,
   StagedTradeDraft,
-} from './ibkr/ibkr-flex.types';
+} from './broker-sync.types';
 
 const SUPPORTED_CURRENCY_SET: ReadonlySet<string> = new Set(
   SUPPORTED_CURRENCIES,
@@ -44,6 +46,11 @@ export interface ResolvedStockIdentity {
   exchangeName: string;
 }
 
+export interface ResolvedCryptoIdentity {
+  id: string;
+  symbol: string;
+}
+
 export interface ResolveDraftInput {
   userId: string;
   portfolioId: string;
@@ -53,6 +60,7 @@ export interface ResolveDraftInput {
   targetPositionId?: string | null;
   explicitTarget?: boolean;
   identityCache?: Map<string, StockIdentity>;
+  cryptoIdentityCache?: Map<string, ResolvedCryptoIdentity | null>;
   defaultTargetCache?: Map<string, string | null>;
   validTagIds?: Set<string>;
   now?: Date;
@@ -65,6 +73,7 @@ export interface ResolvedDraftResult {
   targetPositionId: string | null;
   newPositionGroupKey: string | null;
   resolvedStock: ResolvedStockIdentity | null;
+  resolvedCrypto: ResolvedCryptoIdentity | null;
 }
 
 function isSupportedCurrency(currency: string): boolean {
@@ -108,8 +117,11 @@ function validateDraftDate(
 export function buildNewPositionGroupKey(
   canonicalSymbol: string,
   currency: string,
+  assetType: AssetType = AssetType.STOCK,
 ): string {
-  return `new:${canonicalSymbol}:${currency}`;
+  return assetType === AssetType.CRYPTO
+    ? `new:CRYPTO:${canonicalSymbol}:${currency}`
+    : `new:${canonicalSymbol}:${currency}`;
 }
 
 @Injectable()
@@ -117,26 +129,38 @@ export class BrokerItemResolverService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly stockIdentityResolver: StockIdentityResolver,
+    private readonly cryptoLivePrices: CryptoLivePriceRouter,
   ) {}
 
   async findDefaultPositionTarget(
     portfolioId: string,
     canonicalSymbol: string,
     currency: string,
-    opts: { openOnly?: boolean } = {},
+    opts: {
+      openOnly?: boolean;
+      assetType?: AssetType;
+      cryptoAssetId?: string;
+    } = {},
   ): Promise<string | null> {
     const openOnly = opts.openOnly ?? true;
+    const assetType = opts.assetType ?? AssetType.STOCK;
     const position = await this.prisma.position.findFirst({
       where: {
         portfolioId,
         deletedAt: null,
-        assetType: AssetType.STOCK,
+        assetType,
         currency,
         ...(openOnly ? { currentQuantity: { not: ZERO } } : {}),
-        OR: [
-          { canonicalSymbol },
-          { canonicalSymbol: null, ticker: canonicalSymbol },
-        ],
+        ...(assetType === AssetType.CRYPTO
+          ? opts.cryptoAssetId
+            ? { cryptoAssetId: opts.cryptoAssetId }
+            : { ticker: canonicalSymbol }
+          : {
+              OR: [
+                { canonicalSymbol },
+                { canonicalSymbol: null, ticker: canonicalSymbol },
+              ],
+            }),
       },
       orderBy: [
         { lastTransactionDate: { sort: 'desc', nulls: 'last' } },
@@ -201,9 +225,20 @@ export class BrokerItemResolverService {
     rawDraft: StagedTradeDraft,
     errors: BrokerValidationErrorCode[],
   ): Promise<ResolvedDraftResult> {
-    const symbol = normalizeNumericTicker(rawDraft.symbol.trim().toUpperCase());
+    const isCrypto = rawDraft.assetType === 'CRYPTO';
+    const assetType = isCrypto ? AssetType.CRYPTO : AssetType.STOCK;
+    const symbol = isCrypto
+      ? rawDraft.symbol.trim().toUpperCase()
+      : normalizeNumericTicker(rawDraft.symbol.trim().toUpperCase());
     const currency = rawDraft.currency.trim().toUpperCase();
-    const draft: StagedTradeDraft = { ...rawDraft, symbol, currency };
+    const draft: StagedTradeDraft = {
+      ...rawDraft,
+      symbol,
+      currency,
+      ...(rawDraft.assetType !== undefined
+        ? { assetType: rawDraft.assetType }
+        : {}),
+    };
 
     if (!TRADE_SIDES.has(draft.side)) {
       errors.push(BrokerValidationError.INVALID_SIDE);
@@ -219,24 +254,38 @@ export class BrokerItemResolverService {
       errors.push(BrokerValidationError.INVALID_AMOUNT);
     }
 
-    const resolvedStock = await this.resolveStock(
-      symbol,
-      currency,
-      draft.listingExchange,
-      input.identityCache,
-      errors,
-    );
+    let resolvedStock: ResolvedStockIdentity | null = null;
+    let resolvedCrypto: ResolvedCryptoIdentity | null = null;
+    let canonicalSymbol: string | null = null;
 
-    const canonicalSymbol = resolvedStock?.canonicalSymbol ?? null;
+    if (isCrypto) {
+      resolvedCrypto = await this.resolveCrypto(
+        symbol,
+        input.cryptoIdentityCache,
+        errors,
+      );
+      canonicalSymbol = resolvedCrypto?.symbol ?? null;
+    } else {
+      resolvedStock = await this.resolveStock(
+        symbol,
+        currency,
+        draft.listingExchange,
+        input.identityCache,
+        errors,
+      );
+      canonicalSymbol = resolvedStock?.canonicalSymbol ?? null;
+    }
+
     if (input.explicitTarget) {
       if (input.targetMode === BrokerTargetMode.EXISTING_POSITION) {
         const valid =
           input.targetPositionId !== null &&
           input.targetPositionId !== undefined &&
-          (await this.isLiveStockPosition(
+          (await this.isLivePosition(
             input.portfolioId,
             input.targetPositionId,
             currency,
+            assetType,
           ));
         if (!valid) {
           errors.push(BrokerValidationError.TARGET_POSITION_GONE);
@@ -248,6 +297,7 @@ export class BrokerItemResolverService {
           targetPositionId: input.targetPositionId ?? null,
           newPositionGroupKey: null,
           resolvedStock,
+          resolvedCrypto,
         };
       }
 
@@ -258,9 +308,10 @@ export class BrokerItemResolverService {
           targetMode: BrokerTargetMode.CREATE_NEW,
           targetPositionId: null,
           newPositionGroupKey: canonicalSymbol
-            ? buildNewPositionGroupKey(canonicalSymbol, currency)
+            ? buildNewPositionGroupKey(canonicalSymbol, currency, assetType)
             : null,
           resolvedStock,
+          resolvedCrypto,
         };
       }
     }
@@ -272,6 +323,8 @@ export class BrokerItemResolverService {
         currency,
         true,
         input.defaultTargetCache,
+        assetType,
+        resolvedCrypto?.id,
       );
       if (targetId) {
         return {
@@ -281,6 +334,7 @@ export class BrokerItemResolverService {
           targetPositionId: targetId,
           newPositionGroupKey: null,
           resolvedStock,
+          resolvedCrypto,
         };
       }
     }
@@ -291,9 +345,10 @@ export class BrokerItemResolverService {
       targetMode: BrokerTargetMode.CREATE_NEW,
       targetPositionId: null,
       newPositionGroupKey: canonicalSymbol
-        ? buildNewPositionGroupKey(canonicalSymbol, currency)
+        ? buildNewPositionGroupKey(canonicalSymbol, currency, assetType)
         : null,
       resolvedStock,
+      resolvedCrypto,
     };
   }
 
@@ -326,10 +381,11 @@ export class BrokerItemResolverService {
         const valid =
           input.targetPositionId !== null &&
           input.targetPositionId !== undefined &&
-          (await this.isLiveStockPosition(
+          (await this.isLivePosition(
             input.portfolioId,
             input.targetPositionId,
             currency,
+            AssetType.STOCK,
           ));
         if (!valid) {
           errors.push(BrokerValidationError.TARGET_POSITION_GONE);
@@ -341,6 +397,7 @@ export class BrokerItemResolverService {
           targetPositionId: input.targetPositionId ?? null,
           newPositionGroupKey: null,
           resolvedStock,
+          resolvedCrypto: null,
         };
       }
 
@@ -352,6 +409,7 @@ export class BrokerItemResolverService {
         targetPositionId: null,
         newPositionGroupKey: null,
         resolvedStock,
+        resolvedCrypto: null,
       };
     }
 
@@ -380,6 +438,7 @@ export class BrokerItemResolverService {
           targetPositionId: targetId,
           newPositionGroupKey: null,
           resolvedStock,
+          resolvedCrypto: null,
         };
       }
     }
@@ -392,6 +451,7 @@ export class BrokerItemResolverService {
       targetPositionId: null,
       newPositionGroupKey: null,
       resolvedStock,
+      resolvedCrypto: null,
     };
   }
 
@@ -419,6 +479,7 @@ export class BrokerItemResolverService {
       targetPositionId: null,
       newPositionGroupKey: null,
       resolvedStock: null,
+      resolvedCrypto: null,
     };
   }
 
@@ -463,7 +524,48 @@ export class BrokerItemResolverService {
       targetPositionId: null,
       newPositionGroupKey: null,
       resolvedStock: null,
+      resolvedCrypto: null,
     };
+  }
+
+  private async resolveCrypto(
+    symbol: string,
+    cache: Map<string, ResolvedCryptoIdentity | null> | undefined,
+    errors: BrokerValidationErrorCode[],
+  ): Promise<ResolvedCryptoIdentity | null> {
+    if (!symbol) {
+      errors.push(BrokerValidationError.INVALID_CRYPTO_SYMBOL);
+      return null;
+    }
+    if (cache?.has(symbol)) {
+      const cached = cache.get(symbol) ?? null;
+      if (!cached) errors.push(BrokerValidationError.INVALID_CRYPTO_SYMBOL);
+      return cached;
+    }
+
+    const asset = await this.prisma.cryptoAsset.findFirst({
+      where: { symbol: { equals: symbol, mode: 'insensitive' } },
+      select: { id: true, symbol: true },
+    });
+    if (!asset) {
+      cache?.set(symbol, null);
+      errors.push(BrokerValidationError.INVALID_CRYPTO_SYMBOL);
+      return null;
+    }
+
+    const priceable = await this.cryptoLivePrices.isLivePriceable(asset.id);
+    if (!priceable) {
+      cache?.set(symbol, null);
+      errors.push(BrokerValidationError.INVALID_CRYPTO_SYMBOL);
+      return null;
+    }
+
+    const resolved: ResolvedCryptoIdentity = {
+      id: asset.id,
+      symbol: asset.symbol.toUpperCase(),
+    };
+    cache?.set(symbol, resolved);
+    return resolved;
   }
 
   private async resolveStock(
@@ -477,7 +579,9 @@ export class BrokerItemResolverService {
       errors.push(BrokerValidationError.INVALID_STOCK_SYMBOL);
       return null;
     }
-    const exchangeCodeHint = mapIbkrListingExchange(listingExchange);
+    const exchangeCodeHint =
+      mapIbkrListingExchange(listingExchange) ??
+      mapFutuExchange(listingExchange);
     const cacheKey = `${symbol}|${currency}|${exchangeCodeHint ?? ''}`;
     let identity = cache?.get(cacheKey);
     if (!identity) {
@@ -510,8 +614,10 @@ export class BrokerItemResolverService {
     currency: string,
     openOnly: boolean,
     cache: Map<string, string | null> | undefined,
+    assetType: AssetType = AssetType.STOCK,
+    cryptoAssetId?: string,
   ): Promise<string | null> {
-    const key = `${portfolioId}|${canonicalSymbol}|${currency}|${openOnly}`;
+    const key = `${portfolioId}|${assetType}|${cryptoAssetId ?? canonicalSymbol}|${currency}|${openOnly}`;
     if (cache?.has(key)) {
       return cache.get(key) ?? null;
     }
@@ -519,23 +625,24 @@ export class BrokerItemResolverService {
       portfolioId,
       canonicalSymbol,
       currency,
-      { openOnly },
+      { openOnly, assetType, cryptoAssetId },
     );
     cache?.set(key, targetId);
     return targetId;
   }
 
-  private async isLiveStockPosition(
+  private async isLivePosition(
     portfolioId: string,
     positionId: string,
     currency: string,
+    assetType: AssetType,
   ): Promise<boolean> {
     const position = await this.prisma.position.findFirst({
       where: {
         id: positionId,
         portfolioId,
         deletedAt: null,
-        assetType: AssetType.STOCK,
+        assetType,
         currency,
       },
       select: { id: true },

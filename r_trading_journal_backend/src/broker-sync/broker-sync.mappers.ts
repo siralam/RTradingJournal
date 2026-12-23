@@ -1,7 +1,8 @@
-import type {
-  BrokerConnection,
-  BrokerPendingItem,
-  BrokerSyncRun,
+import {
+  BrokerProvider,
+  type BrokerConnection,
+  type BrokerPendingItem,
+  type BrokerSyncRun,
 } from '@prisma/client';
 import { isoDay } from '../common/nearest-prior-resolver';
 import type {
@@ -9,13 +10,16 @@ import type {
   BrokerPendingItemResponseDto,
   BrokerSyncRunResponseDto,
 } from './dto';
-import type { IbkrRawPayload, StagedBrokerDraft } from './ibkr/ibkr-flex.types';
+import type { BrokerRawPayload, StagedBrokerDraft } from './broker-sync.types';
+import { parseFutuProviderConfig } from './futu/futu-sync.adapter';
 import {
+  FUTU_DEFAULT_REPORT_TIMEZONE,
   IBKR_DEFAULT_REPORT_TIMEZONE,
   type BrokerValidationErrorCode,
 } from './broker-sync.constants';
 
 const ALLOWED_RAW_PAYLOAD_KEYS = new Set([
+  // IBKR fields
   'symbol',
   'conid',
   'isin',
@@ -43,6 +47,32 @@ const ALLOWED_RAW_PAYLOAD_KEYS = new Set([
   'actionID',
   'multiplier',
   'exchange',
+  // Futu fields (explicitly excludes card numbers, keys, and tokens)
+  'order_id',
+  'deal_id',
+  'fill_id',
+  'trd_side',
+  'side',
+  'code',
+  'stock_name',
+  'security_type',
+  'qty',
+  'price',
+  'total_fee',
+  'fee_currency',
+  'fees',
+  'transaction_name',
+  'created_time',
+  'cash_change',
+  'balance',
+  'status',
+  'create_time',
+  'updated_time',
+  'fill_time',
+  'market',
+  'symbol_pair',
+  'base',
+  'quote',
 ]);
 
 function keepAllowedAttrs(
@@ -58,7 +88,7 @@ function keepAllowedAttrs(
   return clean;
 }
 
-export function sanitizeRawPayload(raw: unknown): IbkrRawPayload {
+export function sanitizeRawPayload(raw: unknown): BrokerRawPayload {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return {};
   }
@@ -77,19 +107,24 @@ export function sanitizeRawPayload(raw: unknown): IbkrRawPayload {
 
 export function mapConnectionToDto(
   conn: BrokerConnection | null,
+  provider: BrokerProvider = BrokerProvider.IBKR,
 ): BrokerConnectionResponseDto {
   if (!conn) {
     return {
       connected: false,
-      provider: 'IBKR',
+      provider,
       tokenLast4: null,
       flexQueryId: null,
-      reportTimezone: IBKR_DEFAULT_REPORT_TIMEZONE,
+      reportTimezone:
+        provider === BrokerProvider.FUTU
+          ? FUTU_DEFAULT_REPORT_TIMEZONE
+          : IBKR_DEFAULT_REPORT_TIMEZONE,
       autoSyncEnabled: false,
       lastSyncedAt: null,
       lastSyncCursorDate: null,
       lastSyncStatus: null,
       lastSyncErrorCode: null,
+      providerConfig: null,
       createdAt: null,
       updatedAt: null,
     };
@@ -107,12 +142,23 @@ export function mapConnectionToDto(
       : null,
     lastSyncStatus: conn.lastSyncStatus,
     lastSyncErrorCode: conn.lastSyncErrorCode,
+    providerConfig:
+      conn.provider === BrokerProvider.FUTU
+        ? parseFutuProviderConfig(conn.providerConfig)
+        : null,
     createdAt: conn.createdAt.toISOString(),
     updatedAt: conn.updatedAt.toISOString(),
   };
 }
 
-export function mapSyncRunToDto(run: BrokerSyncRun): BrokerSyncRunResponseDto {
+type SyncRunWithOptionalConnection = BrokerSyncRun & {
+  connection?: { provider: BrokerProvider };
+};
+
+export function mapSyncRunToDto(
+  run: SyncRunWithOptionalConnection,
+  provider?: BrokerProvider,
+): BrokerSyncRunResponseDto {
   const breakdown =
     run.unsupportedBreakdown &&
     typeof run.unsupportedBreakdown === 'object' &&
@@ -122,6 +168,7 @@ export function mapSyncRunToDto(run: BrokerSyncRun): BrokerSyncRunResponseDto {
   return {
     id: run.id,
     connectionId: run.connectionId,
+    provider: provider ?? run.connection?.provider ?? BrokerProvider.IBKR,
     trigger: run.trigger,
     fromDate: isoDay(run.fromDate),
     toDate: isoDay(run.toDate),
@@ -136,8 +183,13 @@ export function mapSyncRunToDto(run: BrokerSyncRun): BrokerSyncRunResponseDto {
   };
 }
 
+type PendingItemWithOptionalConnection = BrokerPendingItem & {
+  connection?: { provider: BrokerProvider };
+};
+
 export function mapPendingItemToDto(
-  item: BrokerPendingItem,
+  item: PendingItemWithOptionalConnection,
+  provider?: BrokerProvider,
 ): BrokerPendingItemResponseDto {
   const validationErrors = Array.isArray(item.validationErrors)
     ? (item.validationErrors as BrokerValidationErrorCode[])
@@ -145,6 +197,7 @@ export function mapPendingItemToDto(
   return {
     id: item.id,
     connectionId: item.connectionId,
+    provider: provider ?? item.connection?.provider ?? BrokerProvider.IBKR,
     syncRunId: item.syncRunId,
     externalId: item.externalId,
     recordKind: item.recordKind,

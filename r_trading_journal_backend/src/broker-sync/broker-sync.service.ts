@@ -10,6 +10,7 @@ import {
   BrokerConnectionStatus,
   BrokerPendingItemStatus,
   BrokerPendingRecordKind,
+  BrokerProvider,
   BrokerSyncRunStatus,
   BrokerSyncTrigger,
   BrokerTargetMode,
@@ -25,28 +26,29 @@ import { NotificationsService } from '../notifications/notifications.service';
 import type { StockIdentity } from '../market-data/stock-identity.resolver';
 import {
   BrokerSyncError,
-  type BrokerSyncErrorCode,
+  BrokerValidationError,
+  FUTU_DAILY_OVERLAP_DAYS,
+  FUTU_DEFAULT_INITIAL_SYNC_DAYS,
   IBKR_DAILY_OVERLAP_DAYS,
   IBKR_DEFAULT_INITIAL_SYNC_DAYS,
-  IBKR_FLEX_MAX_CHUNK_DAYS,
-  IBKR_MAX_BULK_YEARS,
-  IbkrFlexError,
+  type BrokerValidationErrorCode,
 } from './broker-sync.constants';
+import type { BrokerSyncAdapter } from './broker-sync-adapter.interface';
 import { BrokerConnectionService } from './broker-connection.service';
-import { BrokerItemResolverService } from './broker-item-resolver.service';
 import {
-  IbkrFlexApiError,
-  IbkrFlexClient,
-  splitDateRangeIntoChunks,
-} from './ibkr/ibkr-flex.client';
-import { parseIbkrActivityXml } from './ibkr/ibkr-flex-xml.parser';
+  BrokerItemResolverService,
+  type ResolvedCryptoIdentity,
+} from './broker-item-resolver.service';
+import { splitDateRangeIntoChunks } from './ibkr/ibkr-flex.client';
+import { IbkrSyncAdapter } from './ibkr/ibkr-sync.adapter';
+import { FutuSyncAdapter } from './futu/futu-sync.adapter';
 import type {
   StagedBrokerDraft,
   StagedCashflowDraft,
   StagedDividendDraft,
   StagedFxConversionDraft,
   StagedTradeDraft,
-} from './ibkr/ibkr-flex.types';
+} from './broker-sync.types';
 import {
   mapPendingItemToDto,
   mapSyncRunToDto,
@@ -124,25 +126,71 @@ function toUtcDateOnly(isoDayStr: string): Date {
   return new Date(`${isoDayStr}T00:00:00.000Z`);
 }
 
+function canonicalizeJson(value: unknown): string {
+  if (value === null || value === undefined) return 'null';
+  if (typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalizeJson).join(',')}]`;
+  }
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalizeJson(obj[k])}`).join(',')}}`;
+}
+
+function connectionSnapshotMatches(
+  liveConn: {
+    encryptedToken: string;
+    flexQueryId: string | null;
+    providerConfig: Prisma.JsonValue;
+  } | null,
+  original: BrokerConnection,
+): boolean {
+  return (
+    liveConn !== null &&
+    liveConn.encryptedToken === original.encryptedToken &&
+    liveConn.flexQueryId === original.flexQueryId &&
+    canonicalizeJson(liveConn.providerConfig) ===
+      canonicalizeJson(original.providerConfig)
+  );
+}
+
+function preserveCurrencyUnconfirmed(
+  existingErrors: unknown,
+  nextErrors: BrokerValidationErrorCode[],
+  currencyConfirmed: boolean,
+): BrokerValidationErrorCode[] {
+  const hadUnconfirmed =
+    Array.isArray(existingErrors) &&
+    existingErrors.includes(BrokerValidationError.CURRENCY_UNCONFIRMED);
+  if (!hadUnconfirmed || currencyConfirmed) {
+    return nextErrors;
+  }
+  return [
+    ...new Set([...nextErrors, BrokerValidationError.CURRENCY_UNCONFIRMED]),
+  ];
+}
+
 export function computeIncrementalSyncWindow(
   lastSyncCursorDate: Date | null,
   now: Date,
+  provider: BrokerProvider = BrokerProvider.IBKR,
 ): { fromDate: string; toDate: string } {
+  const overlapDays =
+    provider === BrokerProvider.FUTU
+      ? FUTU_DAILY_OVERLAP_DAYS
+      : IBKR_DAILY_OVERLAP_DAYS;
+  const initialSyncDays =
+    provider === BrokerProvider.FUTU
+      ? FUTU_DEFAULT_INITIAL_SYNC_DAYS
+      : IBKR_DEFAULT_INITIAL_SYNC_DAYS;
   const today = todayUtcDay(now);
   const fromDate = lastSyncCursorDate
-    ? shiftDay(isoDay(lastSyncCursorDate), -IBKR_DAILY_OVERLAP_DAYS)
-    : shiftDay(today, -IBKR_DEFAULT_INITIAL_SYNC_DAYS);
+    ? shiftDay(isoDay(lastSyncCursorDate), -overlapDays)
+    : shiftDay(today, -initialSyncDays);
   return {
     fromDate: fromDate <= today ? fromDate : today,
     toDate: today,
   };
-}
-
-class SyncXmlParseError extends Error {
-  constructor(cause: unknown) {
-    super(cause instanceof Error ? cause.message : 'Invalid IBKR Flex XML');
-    this.name = 'SyncXmlParseError';
-  }
 }
 
 const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -210,9 +258,12 @@ function mergePendingDraft(
   switch (recordKind) {
     case BrokerPendingRecordKind.TRADE: {
       const prev = existing as StagedTradeDraft;
+      const isCrypto = prev.assetType === 'CRYPTO';
       const nextSymbol =
         patch.symbol !== undefined
-          ? normalizeNumericTicker(patch.symbol.trim().toUpperCase())
+          ? isCrypto
+            ? patch.symbol.trim().toUpperCase()
+            : normalizeNumericTicker(patch.symbol.trim().toUpperCase())
           : prev.symbol;
       const nextCurrency =
         patch.currency !== undefined
@@ -311,25 +362,38 @@ function mergePendingDraft(
 @Injectable()
 export class BrokerSyncService {
   private readonly logger = new Logger(BrokerSyncService.name);
+  private readonly adapters: Map<BrokerProvider, BrokerSyncAdapter>;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly connectionService: BrokerConnectionService,
-    private readonly ibkrClient: IbkrFlexClient,
     private readonly itemResolver: BrokerItemResolverService,
     private readonly notifications: NotificationsService,
-  ) {}
+    ibkrAdapter: IbkrSyncAdapter,
+    futuAdapter: FutuSyncAdapter,
+  ) {
+    this.adapters = new Map<BrokerProvider, BrokerSyncAdapter>([
+      [ibkrAdapter.provider, ibkrAdapter],
+      [futuAdapter.provider, futuAdapter],
+    ]);
+  }
 
   async triggerSync(
     userId: string,
+    provider: BrokerProvider = BrokerProvider.IBKR,
     dto: TriggerBrokerSyncDto = {},
   ): Promise<BrokerSyncRunResponseDto> {
     const { connection, token } =
-      await this.connectionService.getDecryptedConnectionForSync(userId);
+      await this.connectionService.getDecryptedConnectionForSync(
+        userId,
+        provider,
+      );
+    const adapter = this.getAdapter(connection.provider);
 
     const now = new Date();
     const { trigger, fromDate, toDate } = this.resolveSyncWindow(
       connection,
+      adapter,
       dto,
       now,
     );
@@ -351,12 +415,12 @@ export class BrokerSyncService {
       toDate,
     ).catch((err: unknown) => {
       this.logger.error(
-        `Background IBKR sync failed unexpectedly for run ${run.id}: ` +
+        `Background ${connection.provider} sync failed unexpectedly for run ${run.id}: ` +
           `${err instanceof Error ? err.message : String(err)}`,
       );
     });
 
-    return mapSyncRunToDto(run);
+    return mapSyncRunToDto(run, connection.provider);
   }
 
   async createRunningRun(
@@ -392,18 +456,23 @@ export class BrokerSyncService {
     userId: string,
     runId: string,
     connection: BrokerConnection,
-    token: string,
+    decryptedCredential: string,
     fromDate: string,
     toDate: string,
     now: Date = new Date(),
   ): Promise<BrokerSyncRunResponseDto> {
+    const adapter = this.getAdapter(connection.provider);
     try {
       const chunks = splitDateRangeIntoChunks(
         fromDate,
         toDate,
-        IBKR_FLEX_MAX_CHUNK_DAYS,
+        adapter.maxChunkDays,
       );
       const identityCache = new Map<string, StockIdentity>();
+      const cryptoIdentityCache = new Map<
+        string,
+        ResolvedCryptoIdentity | null
+      >();
       const defaultTargetCache = new Map<string, string | null>();
       const seenExternalIds = new Set<string>();
       let stagedCount = 0;
@@ -411,26 +480,17 @@ export class BrokerSyncService {
       let unsupportedCount = 0;
       const unsupportedBreakdown: Record<string, number> = {};
 
-      if (!connection.flexQueryId) {
-        throw new Error('IBKR connection is missing flexQueryId');
-      }
       for (const chunk of chunks) {
-        const xmlResponses = await this.ibkrClient.fetchActivityXmlForRange(
-          token,
-          connection.flexQueryId,
-          chunk.from,
-          chunk.to,
-        );
-        for (const xml of xmlResponses) {
-          let parsed: ReturnType<typeof parseIbkrActivityXml>;
-          try {
-            parsed = parseIbkrActivityXml(xml, {
-              reportTimezone: connection.reportTimezone,
-              now,
-            });
-          } catch (xmlError) {
-            throw new SyncXmlParseError(xmlError);
-          }
+        const activities = await adapter.fetchActivityForRange({
+          decryptedCredential,
+          flexQueryId: connection.flexQueryId,
+          providerConfig: connection.providerConfig,
+          fromDate: chunk.from,
+          toDate: chunk.to,
+          reportTimezone: connection.reportTimezone,
+          now,
+        });
+        for (const parsed of activities) {
           unsupportedCount += parsed.unsupported.total;
           for (const [key, count] of Object.entries(
             parsed.unsupported.breakdown,
@@ -473,6 +533,7 @@ export class BrokerSyncService {
               draft: item.draft,
               explicitTarget: false,
               identityCache,
+              cryptoIdentityCache,
               defaultTargetCache,
               now,
             });
@@ -540,13 +601,13 @@ export class BrokerSyncService {
         });
         const liveConn = await tx.brokerConnection.findUnique({
           where: { id: connection.id },
-          select: { encryptedToken: true, flexQueryId: true },
+          select: {
+            encryptedToken: true,
+            flexQueryId: true,
+            providerConfig: true,
+          },
         });
-        if (
-          liveConn &&
-          liveConn.encryptedToken === connection.encryptedToken &&
-          liveConn.flexQueryId === connection.flexQueryId
-        ) {
+        if (connectionSnapshotMatches(liveConn, connection)) {
           await tx.brokerConnection.update({
             where: { id: connection.id },
             data: {
@@ -564,23 +625,21 @@ export class BrokerSyncService {
 
       if (stagedCount > 0) {
         await this.sendNotification(userId, (locale) =>
-          renderBrokerSyncNewItemsNotification(locale, stagedCount),
+          renderBrokerSyncNewItemsNotification(
+            locale,
+            stagedCount,
+            connection.provider,
+          ),
         );
       }
 
-      return mapSyncRunToDto(completedRun);
+      return mapSyncRunToDto(completedRun, connection.provider);
     } catch (error) {
-      const errorCode: BrokerSyncErrorCode =
-        error instanceof IbkrFlexApiError
-          ? error.code
-          : error instanceof SyncXmlParseError
-            ? IbkrFlexError.INVALID_XML
-            : BrokerSyncError.SYNC_FAILED;
+      const { errorCode, message, isTokenExpired } =
+        adapter.mapSyncError(error);
       this.logger.warn(
-        `IBKR sync run ${runId} failed (${errorCode}): ` +
-          `${error instanceof Error ? error.message : String(error)}`,
+        `${connection.provider} sync run ${runId} failed (${errorCode}): ${message}`,
       );
-      const isTokenExpired = errorCode === IbkrFlexError.TOKEN_EXPIRED;
       const finishedAt = new Date();
 
       const { updatedRun: failedRun, shouldNotifyTokenExpired } =
@@ -598,13 +657,14 @@ export class BrokerSyncService {
             select: {
               encryptedToken: true,
               flexQueryId: true,
+              providerConfig: true,
               lastSyncStatus: true,
             },
           });
-          const connectionStillMatches =
-            liveConn !== null &&
-            liveConn.encryptedToken === connection.encryptedToken &&
-            liveConn.flexQueryId === connection.flexQueryId;
+          const connectionStillMatches = connectionSnapshotMatches(
+            liveConn,
+            connection,
+          );
           if (connectionStillMatches) {
             await tx.brokerConnection.update({
               where: { id: connection.id },
@@ -622,17 +682,17 @@ export class BrokerSyncService {
             shouldNotifyTokenExpired:
               isTokenExpired &&
               connectionStillMatches &&
-              liveConn.lastSyncStatus !== BrokerConnectionStatus.TOKEN_EXPIRED,
+              liveConn!.lastSyncStatus !== BrokerConnectionStatus.TOKEN_EXPIRED,
           };
         });
 
       if (shouldNotifyTokenExpired) {
         await this.sendNotification(userId, (locale) =>
-          renderBrokerTokenExpiredNotification(locale),
+          renderBrokerTokenExpiredNotification(locale, connection.provider),
         );
       }
 
-      return mapSyncRunToDto(failedRun);
+      return mapSyncRunToDto(failedRun, connection.provider);
     }
   }
 
@@ -643,11 +703,15 @@ export class BrokerSyncService {
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 20;
     const skip = (page - 1) * pageSize;
-    const where: Prisma.BrokerSyncRunWhereInput = { userId };
+    const where: Prisma.BrokerSyncRunWhereInput = {
+      userId,
+      ...(query.provider ? { connection: { provider: query.provider } } : {}),
+    };
 
     const [rows, totalItems] = await Promise.all([
       this.prisma.brokerSyncRun.findMany({
         where,
+        include: { connection: { select: { provider: true } } },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip,
         take: pageSize,
@@ -656,7 +720,7 @@ export class BrokerSyncService {
     ]);
 
     return {
-      data: rows.map(mapSyncRunToDto),
+      data: rows.map((row) => mapSyncRunToDto(row)),
       pagination: {
         page,
         pageSize,
@@ -675,6 +739,7 @@ export class BrokerSyncService {
     const skip = (page - 1) * pageSize;
     const where: Prisma.BrokerPendingItemWhereInput = {
       userId,
+      ...(query.provider ? { connection: { provider: query.provider } } : {}),
       ...(query.status ? { status: query.status } : {}),
       ...(query.recordKind ? { recordKind: query.recordKind } : {}),
       ...(query.syncRunId ? { syncRunId: query.syncRunId } : {}),
@@ -688,6 +753,7 @@ export class BrokerSyncService {
     const [rows, totalItems] = await Promise.all([
       this.prisma.brokerPendingItem.findMany({
         where,
+        include: { connection: { select: { provider: true } } },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip,
         take: pageSize,
@@ -696,7 +762,7 @@ export class BrokerSyncService {
     ]);
 
     return {
-      data: rows.map(mapPendingItemToDto),
+      data: rows.map((row) => mapPendingItemToDto(row)),
       pagination: {
         page,
         pageSize,
@@ -713,6 +779,7 @@ export class BrokerSyncService {
   ): Promise<BrokerPendingItemResponseDto> {
     const existing = await this.prisma.brokerPendingItem.findFirst({
       where: { id, userId },
+      include: { connection: { select: { provider: true } } },
     });
     if (!existing) {
       throw new NotFoundException(`Pending broker item "${id}" not found.`);
@@ -746,6 +813,17 @@ export class BrokerSyncService {
       ...targetInput,
     });
 
+    const isCashLogKind =
+      existing.recordKind === BrokerPendingRecordKind.CASHFLOW ||
+      existing.recordKind === BrokerPendingRecordKind.DIVIDEND;
+    const currencyConfirmed =
+      isCashLogKind && dto.draft?.currency !== undefined;
+    const validationErrors = preserveCurrencyUnconfirmed(
+      existing.validationErrors,
+      resolved.validationErrors,
+      currencyConfirmed,
+    );
+
     const updatedCount = await this.prisma.brokerPendingItem.updateMany({
       where: { id, userId, status: BrokerPendingItemStatus.PENDING },
       data: {
@@ -753,8 +831,7 @@ export class BrokerSyncService {
         targetMode: resolved.targetMode,
         targetPositionId: resolved.targetPositionId,
         newPositionGroupKey: resolved.newPositionGroupKey,
-        validationErrors:
-          resolved.validationErrors as unknown as Prisma.InputJsonValue,
+        validationErrors: validationErrors as unknown as Prisma.InputJsonValue,
       },
     });
     if (updatedCount.count === 0) {
@@ -766,6 +843,7 @@ export class BrokerSyncService {
 
     const updated = await this.prisma.brokerPendingItem.findFirstOrThrow({
       where: { id, userId },
+      include: { connection: { select: { provider: true } } },
     });
     return mapPendingItemToDto(updated);
   }
@@ -807,6 +885,7 @@ export class BrokerSyncService {
   ): Promise<BrokerPendingItemResponseDto> {
     const existing = await this.prisma.brokerPendingItem.findFirst({
       where: { id, userId },
+      include: { connection: { select: { provider: true } } },
     });
     if (!existing) {
       throw new NotFoundException(`Pending broker item "${id}" not found.`);
@@ -827,6 +906,11 @@ export class BrokerSyncService {
       targetPositionId: existing.targetPositionId,
       explicitTarget: existing.targetMode !== null,
     });
+    const validationErrors = preserveCurrencyUnconfirmed(
+      existing.validationErrors,
+      resolved.validationErrors,
+      false,
+    );
 
     const updated = await this.prisma.brokerPendingItem.updateMany({
       where: { id, userId, status: BrokerPendingItemStatus.DISMISSED },
@@ -837,8 +921,7 @@ export class BrokerSyncService {
         targetMode: resolved.targetMode,
         targetPositionId: resolved.targetPositionId,
         newPositionGroupKey: resolved.newPositionGroupKey,
-        validationErrors:
-          resolved.validationErrors as unknown as Prisma.InputJsonValue,
+        validationErrors: validationErrors as unknown as Prisma.InputJsonValue,
       },
     });
     if (updated.count === 0) {
@@ -850,12 +933,22 @@ export class BrokerSyncService {
 
     const restored = await this.prisma.brokerPendingItem.findFirstOrThrow({
       where: { id, userId },
+      include: { connection: { select: { provider: true } } },
     });
     return mapPendingItemToDto(restored);
   }
 
+  private getAdapter(provider: BrokerProvider): BrokerSyncAdapter {
+    const adapter = this.adapters.get(provider);
+    if (!adapter) {
+      throw new Error(`No sync adapter registered for provider ${provider}`);
+    }
+    return adapter;
+  }
+
   private resolveSyncWindow(
     connection: BrokerConnection,
+    adapter: BrokerSyncAdapter,
     dto: TriggerBrokerSyncDto,
     now: Date,
   ): { trigger: BrokerSyncTrigger; fromDate: string; toDate: string } {
@@ -880,7 +973,7 @@ export class BrokerSyncService {
       }
       const minFrom = new Date(
         Date.UTC(
-          now.getUTCFullYear() - IBKR_MAX_BULK_YEARS,
+          now.getUTCFullYear() - adapter.maxBulkYears,
           now.getUTCMonth(),
           now.getUTCDate(),
         ),
@@ -890,7 +983,7 @@ export class BrokerSyncService {
       if (dto.fromDate! < minFrom) {
         throw new BadRequestException({
           errorCode: BrokerSyncError.DATE_RANGE_TOO_LONG,
-          message: `IBKR bulk sync cannot go back more than ${IBKR_MAX_BULK_YEARS} years (earliest: ${minFrom}).`,
+          message: `${connection.provider} bulk sync cannot go back more than ${adapter.maxBulkYears} years (earliest: ${minFrom}).`,
         });
       }
       return {
@@ -903,6 +996,7 @@ export class BrokerSyncService {
     const { fromDate, toDate } = computeIncrementalSyncWindow(
       connection.lastSyncCursorDate,
       now,
+      connection.provider,
     );
     return {
       trigger: BrokerSyncTrigger.MANUAL,

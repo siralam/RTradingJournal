@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   BrokerPendingItemStatus,
   BrokerPendingRecordKind,
+  BrokerProvider,
   BrokerSyncRunStatus,
   BrokerSyncTrigger,
   BrokerTargetMode,
@@ -38,10 +39,7 @@ import {
   BROKER_PENDING_TAGS_MAX_COUNT,
   type BrokerValidationErrorCode,
 } from '../broker-sync.constants';
-import type {
-  IbkrRawPayload,
-  StagedBrokerDraft,
-} from '../ibkr/ibkr-flex.types';
+import type { BrokerRawPayload, StagedBrokerDraft } from '../broker-sync.types';
 
 const ISO_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -66,6 +64,11 @@ export class TriggerBrokerSyncDto {
 }
 
 export class ListBrokerSyncRunsQueryDto {
+  @ApiPropertyOptional({ enum: BrokerProvider })
+  @IsOptional()
+  @IsEnum(BrokerProvider)
+  provider?: BrokerProvider;
+
   @ApiPropertyOptional({ default: 1, minimum: 1 })
   @IsOptional()
   @Type(() => Number)
@@ -87,6 +90,11 @@ export class ListBrokerSyncRunsQueryDto {
 }
 
 export class ListBrokerPendingItemsQueryDto {
+  @ApiPropertyOptional({ enum: BrokerProvider })
+  @IsOptional()
+  @IsEnum(BrokerProvider)
+  provider?: BrokerProvider;
+
   @ApiPropertyOptional({ enum: BrokerPendingItemStatus })
   @IsOptional()
   @IsEnum(BrokerPendingItemStatus)
@@ -275,6 +283,9 @@ export class BrokerSyncRunResponseDto {
   @ApiProperty()
   connectionId: string;
 
+  @ApiProperty({ enum: BrokerProvider })
+  provider: BrokerProvider;
+
   @ApiProperty({ enum: BrokerSyncTrigger })
   trigger: BrokerSyncTrigger;
 
@@ -324,6 +335,9 @@ export class BrokerPendingItemResponseDto {
   @ApiProperty()
   connectionId: string;
 
+  @ApiProperty({ enum: BrokerProvider })
+  provider: BrokerProvider;
+
   @ApiProperty({ type: String, nullable: true })
   syncRunId: string | null;
 
@@ -337,7 +351,7 @@ export class BrokerPendingItemResponseDto {
   status: BrokerPendingItemStatus;
 
   @ApiProperty({ type: Object })
-  rawPayload: IbkrRawPayload;
+  rawPayload: BrokerRawPayload;
 
   @ApiProperty({ type: Object })
   draftPayload: StagedBrokerDraft;

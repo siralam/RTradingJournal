@@ -1,8 +1,14 @@
 export {
   UpsertIbkrConnectionDto,
   TestIbkrConnectionDto,
+  UpsertFutuConnectionDto,
+  TestFutuConnectionDto,
+  FutuAuthorizedAccountDto,
+  FutuProviderConfigDto,
+  GenerateFutuKeyPairResponseDto,
   BrokerConnectionResponseDto,
   TestIbkrConnectionResponseDto,
+  TestFutuConnectionResponseDto,
 } from './broker-connection.dto';
 export {
   TriggerBrokerSyncDto,

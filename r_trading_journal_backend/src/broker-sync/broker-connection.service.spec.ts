@@ -6,18 +6,25 @@ import {
 import { BrokerConnectionStatus, BrokerProvider, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PortfolioService } from '../portfolio/portfolio.service';
-import { BrokerSyncError, IbkrFlexError } from './broker-sync.constants';
+import {
+  BrokerSyncError,
+  FutuApiErrorCode,
+  IbkrFlexError,
+} from './broker-sync.constants';
 import { BrokerCredentialCipher } from './crypto/broker-credential.cipher';
 import { IbkrFlexApiError, IbkrFlexClient } from './ibkr/ibkr-flex.client';
+import { generateFutuEd25519KeyPair } from './futu/futu-auth.signer';
+import { FutuApiError, FutuOpenApiClient } from './futu/futu-openapi.client';
 import { BrokerConnectionService } from './broker-connection.service';
 
 function makeService(configured = true) {
   const findFirst = jest.fn();
+  const findMany = jest.fn();
   const create = jest.fn();
   const update = jest.fn();
   const del = jest.fn();
   const prisma = {
-    brokerConnection: { findFirst, create, update, delete: del },
+    brokerConnection: { findFirst, findMany, create, update, delete: del },
   } as unknown as PrismaService;
   const portfolio = {
     getDefaultPortfolioId: jest.fn().mockResolvedValue('port-1'),
@@ -25,24 +32,40 @@ function makeService(configured = true) {
   const encryptToken = jest.fn(
     (t: string, aad?: string) => `enc:${aad ?? ''}:${t}`,
   );
+  const decryptToken = jest.fn((enc: string) => {
+    const parts = enc.split(':');
+    // Test double format: enc:<userId>:<portfolioId>:<provider>:<payload>
+    return parts.length >= 5 ? parts.slice(4).join(':') : parts.slice(-1)[0];
+  });
   const cipher = {
     isConfigured: jest.fn().mockReturnValue(configured),
     encryptToken,
-    decryptToken: jest.fn((enc: string) => enc.split(':').slice(-1)[0]),
+    decryptToken,
     extractLast4: jest.fn((t: string) => t.slice(-4)),
   } as unknown as BrokerCredentialCipher;
   const ibkrClient = {
     testCredentials: jest.fn(),
   } as unknown as IbkrFlexClient;
+  const futuClient = {
+    getAuthorizedAccounts: jest.fn(),
+  } as unknown as FutuOpenApiClient;
 
   return {
-    service: new BrokerConnectionService(prisma, portfolio, cipher, ibkrClient),
+    service: new BrokerConnectionService(
+      prisma,
+      portfolio,
+      cipher,
+      ibkrClient,
+      futuClient,
+    ),
     findFirst,
+    findMany,
     create,
     update,
     del,
     encryptToken,
     ibkrClient,
+    futuClient,
   };
 }
 
@@ -241,5 +264,156 @@ describe('BrokerConnectionService', () => {
     expect((caught as HttpException).getStatus()).toBe(
       HttpStatus.TOO_MANY_REQUESTS,
     );
+  });
+
+  it('lists both IBKR and FUTU statuses and generates Ed25519 keypairs', async () => {
+    const h = makeService(true);
+    h.findMany.mockResolvedValue([]);
+    const list = await h.service.listConnectionsStatus('u1');
+    expect(list.map((c) => c.provider)).toEqual([
+      BrokerProvider.IBKR,
+      BrokerProvider.FUTU,
+    ]);
+    expect(list[0].reportTimezone).toBe('America/New_York');
+    expect(list[1].reportTimezone).toBe('Asia/Hong_Kong');
+    expect(list[1].providerConfig).toBeNull();
+
+    const pair = h.service.generateFutuKeyPair();
+    expect(pair.publicKeyPem).toContain('BEGIN PUBLIC KEY');
+    expect(pair.privateKeyPem).toContain('BEGIN PRIVATE KEY');
+  });
+
+  it('stores Futu credentials with FUTU-scoped AAD, derives publicKeyPem, and never leaks private key', async () => {
+    const h = makeService(true);
+    const pair = generateFutuEd25519KeyPair();
+    const now = new Date('2026-12-23T00:00:00.000Z');
+    h.findFirst.mockResolvedValue(null);
+    h.create.mockImplementation(({ data }: { data: Record<string, unknown> }) =>
+      Promise.resolve({
+        id: 'conn-futu',
+        ...data,
+        lastSyncedAt: null,
+        lastSyncCursorDate: null,
+        lastSyncErrorCode: null,
+        createdAt: now,
+        updatedAt: now,
+      }),
+    );
+
+    const dto = await h.service.upsertFutuConnection('u1', {
+      appKey: 'futu-app-key-9999',
+      privateKeyPem: pair.privateKeyPem,
+      selectedAccountIds: ['281756455988247916'],
+      defaultCashLogCurrency: 'HKD',
+    });
+
+    expect(h.encryptToken).toHaveBeenCalledWith(
+      expect.stringContaining('futu-app-key-9999'),
+      'u1:port-1:FUTU',
+    );
+    expect(dto.provider).toBe(BrokerProvider.FUTU);
+    expect(dto.flexQueryId).toBeNull();
+    expect(dto.tokenLast4).toBe('9999');
+    expect(dto.providerConfig?.publicKeyPem).toContain('BEGIN PUBLIC KEY');
+    expect(dto.providerConfig?.selectedAccountIds).toEqual([
+      '281756455988247916',
+    ]);
+    expect(JSON.stringify(dto)).not.toContain('BEGIN PRIVATE KEY');
+  });
+
+  it('resets Futu error status when selectedAccountIds change and maps Futu errors without returning 401', async () => {
+    const h = makeService(true);
+    const pair = generateFutuEd25519KeyPair();
+    const now = new Date('2026-12-23T00:00:00.000Z');
+    h.findFirst.mockResolvedValue({
+      id: 'conn-futu',
+      userId: 'u1',
+      portfolioId: 'port-1',
+      provider: BrokerProvider.FUTU,
+      encryptedToken: `enc:u1:port-1:FUTU:${JSON.stringify({
+        appKey: 'futu-app-1234',
+        privateKeyPem: pair.privateKeyPem,
+      })}`,
+      tokenLast4: '1234',
+      flexQueryId: null,
+      providerConfig: {
+        publicKeyPem: pair.publicKeyPem,
+        authorizedAccounts: [],
+        selectedAccountIds: ['111'],
+        defaultCashLogCurrency: 'HKD',
+      },
+      reportTimezone: 'Asia/Hong_Kong',
+      autoSyncEnabled: true,
+      lastSyncedAt: null,
+      lastSyncCursorDate: null,
+      lastSyncStatus: BrokerConnectionStatus.ERROR,
+      lastSyncErrorCode: 'NO_AUTHORIZED_ACCOUNTS',
+      createdAt: now,
+      updatedAt: now,
+    });
+    h.update.mockImplementation(({ data }: { data: Record<string, unknown> }) =>
+      Promise.resolve({
+        id: 'conn-futu',
+        userId: 'u1',
+        portfolioId: 'port-1',
+        provider: BrokerProvider.FUTU,
+        reportTimezone: 'Asia/Hong_Kong',
+        autoSyncEnabled: true,
+        lastSyncedAt: null,
+        lastSyncCursorDate: null,
+        createdAt: now,
+        updatedAt: now,
+        ...data,
+      }),
+    );
+
+    const updated = await h.service.upsertFutuConnection('u1', {
+      selectedAccountIds: ['222'],
+    });
+    expect(updated.lastSyncStatus).toBe(BrokerConnectionStatus.OK);
+    expect(updated.lastSyncErrorCode).toBeNull();
+
+    for (const [errCode, expectedStatus] of [
+      [FutuApiErrorCode.TOKEN_EXPIRED, HttpStatus.UNPROCESSABLE_ENTITY],
+      [
+        FutuApiErrorCode.INSUFFICIENT_PERMISSION,
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      ],
+      [FutuApiErrorCode.RATE_LIMITED, HttpStatus.TOO_MANY_REQUESTS],
+      [FutuApiErrorCode.UPSTREAM_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE],
+    ] as const) {
+      (h.futuClient.getAuthorizedAccounts as jest.Mock).mockRejectedValueOnce(
+        new FutuApiError(errCode, 'boom'),
+      );
+      let caught: unknown;
+      try {
+        await h.service.testFutuConnection('u1', {
+          appKey: 'futu-app-1234',
+          privateKeyPem: pair.privateKeyPem,
+        });
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(HttpException);
+      expect((caught as HttpException).getStatus()).toBe(expectedStatus);
+      expect((caught as HttpException).getStatus()).not.toBe(
+        HttpStatus.UNAUTHORIZED,
+      );
+    }
+
+    (h.futuClient.getAuthorizedAccounts as jest.Mock).mockResolvedValueOnce([]);
+    await expect(
+      h.service.testFutuConnection('u1', {
+        appKey: 'futu-app-1234',
+        privateKeyPem: pair.privateKeyPem,
+      }),
+    ).rejects.toMatchObject({ status: HttpStatus.UNPROCESSABLE_ENTITY });
+
+    await expect(
+      h.service.upsertFutuConnection('u1', {
+        appKey: 'futu-app-1234',
+        privateKeyPem: 'not-a-valid-pem',
+      }),
+    ).rejects.toMatchObject({ status: HttpStatus.UNPROCESSABLE_ENTITY });
   });
 });

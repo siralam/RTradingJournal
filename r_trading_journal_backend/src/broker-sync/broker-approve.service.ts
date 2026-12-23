@@ -17,6 +17,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { StockAssetService } from '../market-data/stock-asset.service';
 import { StockRefreshService } from '../market-data/stock-refresh.service';
+import { CryptoRefreshService } from '../market-data/crypto-refresh.service';
 import { stockListingSymbol } from '../market-data/stock-price-cache';
 import type { StockIdentity } from '../market-data/stock-identity.resolver';
 import {
@@ -39,6 +40,7 @@ import {
 import {
   BrokerItemResolverService,
   buildNewPositionGroupKey,
+  type ResolvedCryptoIdentity,
   type ResolvedStockIdentity,
 } from './broker-item-resolver.service';
 import type {
@@ -47,7 +49,7 @@ import type {
   StagedDividendDraft,
   StagedFxConversionDraft,
   StagedTradeDraft,
-} from './ibkr/ibkr-flex.types';
+} from './broker-sync.types';
 import type { ApproveBrokerPendingItemsResponseDto } from './dto';
 
 const APPROVE_TX_TIMEOUT_MS = 60_000;
@@ -60,19 +62,29 @@ interface PreparedApprovalItem {
   targetPositionId: string | null;
   newPositionGroupKey: string | null;
   resolvedStock: ResolvedStockIdentity | null;
+  resolvedCrypto: ResolvedCryptoIdentity | null;
 }
 
-interface PrimeTarget {
-  ticker: string;
-  canonicalSymbol: string | null;
-  exchangeId: string | null;
-  currency: string;
-}
+type PrimeTarget =
+  | {
+      assetType: typeof AssetType.STOCK;
+      ticker: string;
+      canonicalSymbol: string | null;
+      exchangeId: string | null;
+      currency: string;
+    }
+  | {
+      assetType: typeof AssetType.CRYPTO;
+      ticker: string;
+      cryptoAssetId: string;
+      currency: string;
+    };
 
 interface CreatedPositionRef {
   id: string;
   ticker: string;
   currency: string;
+  assetType: AssetType;
 }
 
 @Injectable()
@@ -84,6 +96,7 @@ export class BrokerApproveService {
     private readonly itemResolver: BrokerItemResolverService,
     private readonly stockAsset: StockAssetService,
     private readonly stockRefresh: StockRefreshService,
+    private readonly cryptoRefresh: CryptoRefreshService,
     private readonly backfill: BackfillService,
   ) {}
 
@@ -138,6 +151,10 @@ export class BrokerApproveService {
         : new Set<string>();
 
     const identityCache = new Map<string, StockIdentity>();
+    const cryptoIdentityCache = new Map<
+      string,
+      ResolvedCryptoIdentity | null
+    >();
     const defaultTargetCache = new Map<string, string | null>();
     const prepared: PreparedApprovalItem[] = [];
     const invalidItems: Array<{
@@ -155,6 +172,7 @@ export class BrokerApproveService {
         targetPositionId: item.targetPositionId,
         explicitTarget: item.targetMode !== null,
         identityCache,
+        cryptoIdentityCache,
         defaultTargetCache,
         validTagIds,
       });
@@ -169,6 +187,7 @@ export class BrokerApproveService {
         targetPositionId: resolved.targetPositionId,
         newPositionGroupKey: resolved.newPositionGroupKey,
         resolvedStock: resolved.resolvedStock,
+        resolvedCrypto: resolved.resolvedCrypto,
       });
     }
 
@@ -231,6 +250,7 @@ export class BrokerApproveService {
           targetPositionId: string,
           currency: string,
           itemId: string,
+          assetType: AssetType = AssetType.STOCK,
         ): Promise<CreatedPositionRef> => {
           const cacheKey = `${portfolioId}|${targetPositionId}`;
           let target = verifiedPositionsById.get(cacheKey);
@@ -240,9 +260,14 @@ export class BrokerApproveService {
                 id: targetPositionId,
                 portfolioId,
                 deletedAt: null,
-                assetType: AssetType.STOCK,
+                assetType,
               },
-              select: { id: true, ticker: true, currency: true },
+              select: {
+                id: true,
+                ticker: true,
+                currency: true,
+                assetType: true,
+              },
             });
             if (!row) {
               throw new ConflictException({
@@ -255,7 +280,7 @@ export class BrokerApproveService {
             target = row;
             verifiedPositionsById.set(cacheKey, target);
           }
-          if (target.currency !== currency) {
+          if (target.currency !== currency || target.assetType !== assetType) {
             throw new ConflictException({
               errorCode: BrokerSyncError.TARGET_POSITION_GONE,
               message:
@@ -279,6 +304,8 @@ export class BrokerApproveService {
 
           if (item.recordKind === BrokerPendingRecordKind.TRADE) {
             const draft = entry.draft as StagedTradeDraft;
+            const assetType =
+              draft.assetType === 'CRYPTO' ? AssetType.CRYPTO : AssetType.STOCK;
             const quantity = new Decimal(draft.quantity);
             const price = new Decimal(draft.price);
             const fees = new Decimal(draft.fees);
@@ -290,7 +317,61 @@ export class BrokerApproveService {
                 entry.targetPositionId ?? '',
                 draft.currency,
                 item.id,
+                assetType,
               );
+            } else if (assetType === AssetType.CRYPTO) {
+              const crypto = entry.resolvedCrypto;
+              if (!crypto) {
+                throw new ConflictException({
+                  errorCode: BrokerSyncError.ITEM_VALIDATION_FAILED,
+                  message: `Could not resolve crypto asset for ${draft.symbol}.`,
+                  itemId: item.id,
+                });
+              }
+              const groupKey =
+                entry.newPositionGroupKey ??
+                buildNewPositionGroupKey(
+                  crypto.symbol,
+                  draft.currency,
+                  AssetType.CRYPTO,
+                );
+              const existingNew = createdPositionsByGroupKey.get(groupKey);
+              if (existingNew) {
+                positionRef = existingNew;
+              } else {
+                const created = await tx.position.create({
+                  data: {
+                    portfolioId: item.portfolioId,
+                    ticker: crypto.symbol,
+                    assetType: AssetType.CRYPTO,
+                    cryptoAssetId: crypto.id,
+                    exchange: '',
+                    currency: draft.currency,
+                    entryDate: date,
+                    tags: [],
+                  },
+                  select: {
+                    id: true,
+                    ticker: true,
+                    cryptoAssetId: true,
+                    currency: true,
+                    assetType: true,
+                  },
+                });
+                positionRef = {
+                  id: created.id,
+                  ticker: created.ticker,
+                  currency: created.currency,
+                  assetType: created.assetType,
+                };
+                createdPositionsByGroupKey.set(groupKey, positionRef);
+                newPrimeTargets.push({
+                  assetType: AssetType.CRYPTO,
+                  ticker: created.ticker,
+                  cryptoAssetId: crypto.id,
+                  currency: created.currency,
+                });
+              }
             } else {
               const stock = entry.resolvedStock;
               if (!stock) {
@@ -325,15 +406,18 @@ export class BrokerApproveService {
                     canonicalSymbol: true,
                     exchangeId: true,
                     currency: true,
+                    assetType: true,
                   },
                 });
                 positionRef = {
                   id: created.id,
                   ticker: created.ticker,
                   currency: created.currency,
+                  assetType: created.assetType,
                 };
                 createdPositionsByGroupKey.set(groupKey, positionRef);
                 newPrimeTargets.push({
+                  assetType: AssetType.STOCK,
                   ticker: created.ticker,
                   canonicalSymbol: created.canonicalSymbol,
                   exchangeId: created.exchangeId,
@@ -348,7 +432,7 @@ export class BrokerApproveService {
                 positionId: positionRef.id,
                 type: draft.side as TransactionType,
                 ticker: positionRef.ticker,
-                assetType: AssetType.STOCK,
+                assetType,
                 date,
                 quantity,
                 price,
@@ -395,6 +479,7 @@ export class BrokerApproveService {
               entry.targetPositionId,
               draft.currency,
               item.id,
+              AssetType.STOCK,
             );
 
             const txn = await tx.transaction.create({
@@ -540,20 +625,30 @@ export class BrokerApproveService {
   private async primeNewAssets(targets: PrimeTarget[]): Promise<void> {
     for (const target of targets) {
       try {
-        await this.stockAsset.registerFromPosition({
-          canonicalSymbol: target.canonicalSymbol,
-          ticker: target.ticker,
-          exchangeId: target.exchangeId,
-          currency: target.currency,
-        });
-        await this.stockRefresh.primeCacheIfMissing(
-          target.ticker,
-          target.canonicalSymbol,
-          'priority-wait',
-        );
-        await this.backfill.primeKey('STOCK', stockListingSymbol(target), {
-          syncTimeoutMs: PRIME_SYNC_TIMEOUT_MS,
-        });
+        if (target.assetType === AssetType.CRYPTO) {
+          await this.cryptoRefresh.primeCacheForAsset(
+            target.ticker,
+            target.cryptoAssetId,
+          );
+          await this.backfill.primeKey('CRYPTO', target.cryptoAssetId, {
+            syncTimeoutMs: PRIME_SYNC_TIMEOUT_MS,
+          });
+        } else {
+          await this.stockAsset.registerFromPosition({
+            canonicalSymbol: target.canonicalSymbol,
+            ticker: target.ticker,
+            exchangeId: target.exchangeId,
+            currency: target.currency,
+          });
+          await this.stockRefresh.primeCacheIfMissing(
+            target.ticker,
+            target.canonicalSymbol,
+            'priority-wait',
+          );
+          await this.backfill.primeKey('STOCK', stockListingSymbol(target), {
+            syncTimeoutMs: PRIME_SYNC_TIMEOUT_MS,
+          });
+        }
       } catch (error) {
         this.logger.warn(
           `Post-approve prime failed for ${target.ticker}: ` +

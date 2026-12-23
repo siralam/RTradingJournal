@@ -1,5 +1,6 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import {
+  AssetType,
   BrokerConnectionStatus,
   BrokerPendingItemStatus,
   BrokerPendingRecordKind,
@@ -8,18 +9,30 @@ import {
   BrokerSyncTrigger,
   BrokerTargetMode,
 } from '@prisma/client';
+import { ConfigService } from '@nestjs/config';
 import { Decimal } from '../../src/common/decimal';
+import type { PortfolioService } from '../../src/portfolio/portfolio.service';
 import type { StockIdentityResolver } from '../../src/market-data/stock-identity.resolver';
+import type { CryptoLivePriceRouter } from '../../src/market-data/crypto-live-price.router';
 import type { StockAssetService } from '../../src/market-data/stock-asset.service';
 import type { StockRefreshService } from '../../src/market-data/stock-refresh.service';
+import type { CryptoRefreshService } from '../../src/market-data/crypto-refresh.service';
 import type { BackfillService } from '../../src/historical-data/backfill.service';
 import type { NotificationsService } from '../../src/notifications/notifications.service';
-import type { BrokerConnectionService } from '../../src/broker-sync/broker-connection.service';
+import { BrokerCredentialCipher } from '../../src/broker-sync/crypto/broker-credential.cipher';
+import { BrokerConnectionService } from '../../src/broker-sync/broker-connection.service';
 import type { IbkrFlexClient } from '../../src/broker-sync/ibkr/ibkr-flex.client';
+import { IbkrSyncAdapter } from '../../src/broker-sync/ibkr/ibkr-sync.adapter';
+import { generateFutuEd25519KeyPair } from '../../src/broker-sync/futu/futu-auth.signer';
+import type { FutuOpenApiClient } from '../../src/broker-sync/futu/futu-openapi.client';
+import { FutuSyncAdapter } from '../../src/broker-sync/futu/futu-sync.adapter';
 import { BrokerItemResolverService } from '../../src/broker-sync/broker-item-resolver.service';
 import { BrokerSyncService } from '../../src/broker-sync/broker-sync.service';
 import { BrokerApproveService } from '../../src/broker-sync/broker-approve.service';
-import { BrokerSyncError } from '../../src/broker-sync/broker-sync.constants';
+import {
+  BrokerSyncError,
+  BrokerValidationError,
+} from '../../src/broker-sync/broker-sync.constants';
 import { createIntegrationPrisma, seedTestAccount } from './harness';
 
 describe('Broker sync & approve (real database)', () => {
@@ -44,19 +57,40 @@ describe('Broker sync & approve (real database)', () => {
   const noopStockRefresh = {
     primeCacheIfMissing: jest.fn().mockResolvedValue(undefined),
   } as unknown as StockRefreshService;
+  const noopCryptoRefresh = {
+    primeCacheForAsset: jest.fn().mockResolvedValue(undefined),
+  } as unknown as CryptoRefreshService;
+  const cryptoLivePriceStub = {
+    isLivePriceable: jest.fn().mockResolvedValue(true),
+  } as unknown as CryptoLivePriceRouter;
   const noopBackfill = {
     primeKey: jest.fn().mockResolvedValue(undefined),
   } as unknown as BackfillService;
   const ibkrClientStub = {
     fetchActivityXmlForRange: jest.fn(),
   } as unknown as IbkrFlexClient;
+  const futuClientStub = {
+    getAuthorizedAccounts: jest.fn(),
+    getCryptoFillHistory: jest.fn(),
+    getHistoricalOrders: jest.fn(),
+    getHistoricalFills: jest.fn(),
+    getTodayFills: jest.fn(),
+    getOrderDetails: jest.fn(),
+    getOrderFees: jest.fn(),
+    getCashLogs: jest.fn(),
+  } as unknown as FutuOpenApiClient;
 
-  const resolver = new BrokerItemResolverService(prisma, stockIdentityStub);
+  const resolver = new BrokerItemResolverService(
+    prisma,
+    stockIdentityStub,
+    cryptoLivePriceStub,
+  );
   const approveService = new BrokerApproveService(
     prisma,
     resolver,
     noopStockAsset,
     noopStockRefresh,
+    noopCryptoRefresh,
     noopBackfill,
   );
   const noopNotifications = {
@@ -65,9 +99,10 @@ describe('Broker sync & approve (real database)', () => {
   const syncService = new BrokerSyncService(
     prisma,
     {} as BrokerConnectionService,
-    ibkrClientStub,
     resolver,
     noopNotifications,
+    new IbkrSyncAdapter(ibkrClientStub),
+    new FutuSyncAdapter(futuClientStub),
   );
 
   const createdUserIds: string[] = [];
@@ -628,5 +663,165 @@ describe('Broker sync & approve (real database)', () => {
       },
     });
     expect(usdBalance.amount.toFixed()).toBe('10');
+  });
+
+  it('supports Futu connection CRUD, crypto trade approval, and CURRENCY_UNCONFIRMED confirmation flow', async () => {
+    const account = await seedTestAccount(prisma, { baseCurrency: 'HKD' });
+    createdUserIds.push(account.userId);
+    const portfolioStub = {
+      getDefaultPortfolioId: jest.fn().mockResolvedValue(account.portfolioId),
+    } as unknown as PortfolioService;
+    const configStub = {
+      get: jest.fn((key: string) =>
+        key === 'BROKER_CREDENTIAL_ENCRYPTION_KEY' ? 'a'.repeat(64) : undefined,
+      ),
+    } as unknown as ConfigService;
+    const cipher = new BrokerCredentialCipher(configStub);
+    const connectionService = new BrokerConnectionService(
+      prisma,
+      portfolioStub,
+      cipher,
+      ibkrClientStub,
+      futuClientStub,
+    );
+
+    const keypair = generateFutuEd25519KeyPair();
+    const createdConn = await connectionService.upsertFutuConnection(
+      account.userId,
+      {
+        appKey: 'futu-int-key-1234',
+        privateKeyPem: keypair.privateKeyPem,
+        selectedAccountIds: ['281756455988247916'],
+        defaultCashLogCurrency: 'HKD',
+      },
+    );
+    expect(createdConn.provider).toBe(BrokerProvider.FUTU);
+    expect(createdConn.flexQueryId).toBeNull();
+    expect(createdConn.providerConfig?.publicKeyPem).toContain(
+      'BEGIN PUBLIC KEY',
+    );
+
+    const { connection: futuConn, token: decrypted } =
+      await connectionService.getDecryptedConnectionForSync(
+        account.userId,
+        BrokerProvider.FUTU,
+      );
+    expect(JSON.parse(decrypted)).toMatchObject({
+      appKey: 'futu-int-key-1234',
+    });
+
+    const cryptoAsset = await prisma.cryptoAsset.upsert({
+      where: { symbol: 'BTC' },
+      update: {},
+      create: { symbol: 'BTC', name: 'Bitcoin' },
+    });
+
+    const run = await syncService.createRunningRun(
+      account.userId,
+      futuConn.id,
+      BrokerSyncTrigger.MANUAL,
+      '2026-12-01',
+      '2026-12-20',
+    );
+    const cryptoItem = await prisma.brokerPendingItem.create({
+      data: {
+        userId: account.userId,
+        portfolioId: account.portfolioId,
+        connectionId: futuConn.id,
+        syncRunId: run.id,
+        externalId: 'futu:crypto-order:acc:btc-1',
+        recordKind: BrokerPendingRecordKind.TRADE,
+        rawPayload: {},
+        draftPayload: {
+          recordKind: 'TRADE',
+          assetType: 'CRYPTO',
+          date: '2026-12-10T10:00:00.000Z',
+          symbol: 'BTC',
+          listingExchange: null,
+          isin: null,
+          conid: null,
+          description: 'BTCUSD',
+          side: 'BUY',
+          quantity: '0.5',
+          price: '90000',
+          fees: '0',
+          currency: 'USD',
+          remarks: null,
+        },
+        targetMode: BrokerTargetMode.CREATE_NEW,
+        newPositionGroupKey: 'new:CRYPTO:BTC:USD',
+        validationErrors: [],
+      },
+    });
+    const cashLogItem = await prisma.brokerPendingItem.create({
+      data: {
+        userId: account.userId,
+        portfolioId: account.portfolioId,
+        connectionId: futuConn.id,
+        syncRunId: run.id,
+        externalId: 'futu:cashlog:acc:dep-1',
+        recordKind: BrokerPendingRecordKind.CASHFLOW,
+        rawPayload: {},
+        draftPayload: {
+          recordKind: 'CASHFLOW',
+          date: '2026-12-10T12:00:00.000Z',
+          type: 'DEPOSIT',
+          amount: '50000',
+          currency: 'HKD',
+          symbol: null,
+          description: 'Deposit',
+          remarks: null,
+        },
+        validationErrors: [BrokerValidationError.CURRENCY_UNCONFIRMED],
+      },
+    });
+
+    const listedFutu = await syncService.listPendingItems(account.userId, {
+      provider: BrokerProvider.FUTU,
+      page: 1,
+      pageSize: 50,
+    });
+    expect(listedFutu.data).toHaveLength(2);
+    expect(
+      listedFutu.data.every((i) => i.provider === BrokerProvider.FUTU),
+    ).toBe(true);
+
+    const editedWithoutCurrency = await syncService.updatePendingItem(
+      account.userId,
+      cashLogItem.id,
+      { draft: { amount: '55000' } },
+    );
+    expect(editedWithoutCurrency.validationErrors).toContain(
+      BrokerValidationError.CURRENCY_UNCONFIRMED,
+    );
+
+    const confirmedCurrency = await syncService.updatePendingItem(
+      account.userId,
+      cashLogItem.id,
+      { draft: { currency: 'HKD' } },
+    );
+    expect(confirmedCurrency.validationErrors).toEqual([]);
+
+    const approved = await approveService.approvePendingItems(account.userId, [
+      cryptoItem.id,
+      cashLogItem.id,
+    ]);
+    expect(approved).toEqual({ approvedCount: 2, createdPositionCount: 1 });
+
+    const cryptoPos = await prisma.position.findFirstOrThrow({
+      where: {
+        portfolioId: account.portfolioId,
+        assetType: AssetType.CRYPTO,
+        deletedAt: null,
+      },
+    });
+    expect(cryptoPos.cryptoAssetId).toBe(cryptoAsset.id);
+    expect(cryptoPos.currentQuantity.toFixed()).toBe('0.5');
+
+    await connectionService.deleteFutuConnection(account.userId);
+    const afterDelete = await connectionService.getFutuConnectionStatus(
+      account.userId,
+    );
+    expect(afterDelete.connected).toBe(false);
   });
 });

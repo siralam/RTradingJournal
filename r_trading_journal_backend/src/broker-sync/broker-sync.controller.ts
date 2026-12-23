@@ -19,6 +19,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Throttle, seconds } from '@nestjs/throttler';
+import { BrokerProvider } from '@prisma/client';
 import { AllowApiToken } from '../api-tokens/decorators/allow-api-token.decorator';
 import { JwtOrApiTokenGuard } from '../api-tokens/guards/jwt-or-api-token.guard';
 import { UserThrottlerGuard } from '../common/guards/user-throttler.guard';
@@ -67,7 +68,30 @@ export class BrokerSyncController {
     @Request() req: AuthenticatedRequest,
     @Body() dto: TriggerBrokerSyncDto,
   ): Promise<BrokerSyncRunResponseDto> {
-    return this.syncService.triggerSync(req.user.id, dto);
+    return this.syncService.triggerSync(req.user.id, BrokerProvider.IBKR, dto);
+  }
+
+  @Post('futu/sync')
+  @AllowApiToken('broker:sync')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @UseGuards(UserThrottlerGuard)
+  @Throttle({
+    short: { ttl: seconds(60), limit: 3 },
+    sustained: { ttl: seconds(15 * 60), limit: 15 },
+  })
+  @ApiOperation({
+    summary: 'Trigger a Futu (HK) manual or bulk period sync',
+  })
+  @ApiResponse({ status: 202, type: BrokerSyncRunResponseDto })
+  @ApiResponse({ status: 404, description: 'CONNECTION_NOT_FOUND' })
+  @ApiResponse({ status: 409, description: 'SYNC_ALREADY_RUNNING' })
+  @ApiResponse({ status: 429, description: 'Rate limit exceeded' })
+  @ApiResponse({ status: 503, description: 'BROKER_SYNC_NOT_CONFIGURED' })
+  async triggerFutuSync(
+    @Request() req: AuthenticatedRequest,
+    @Body() dto: TriggerBrokerSyncDto,
+  ): Promise<BrokerSyncRunResponseDto> {
+    return this.syncService.triggerSync(req.user.id, BrokerProvider.FUTU, dto);
   }
 
   @Get('runs')

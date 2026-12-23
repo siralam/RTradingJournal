@@ -65,26 +65,29 @@ export class BrokerSyncSchedulerService implements OnApplicationBootstrap {
 
     const candidates = await this.prisma.brokerConnection.findMany({
       where: {
-        provider: BrokerProvider.IBKR,
         autoSyncEnabled: true,
         lastSyncStatus: BrokerConnectionStatus.OK,
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      select: { id: true, userId: true, portfolioId: true },
+      select: { id: true, userId: true, portfolioId: true, provider: true },
     });
 
     for (const candidate of candidates) {
       try {
-        await this.syncOneConnection(candidate.userId, candidate.portfolioId);
+        await this.syncOneConnection(
+          candidate.userId,
+          candidate.provider,
+          candidate.portfolioId,
+        );
       } catch (error) {
         if (isSyncAlreadyRunningError(error)) {
           this.logger.log(
-            `Daily IBKR auto-sync skipped for connection ${candidate.id}: sync already running.`,
+            `Daily ${candidate.provider} auto-sync skipped for connection ${candidate.id}: sync already running.`,
           );
           continue;
         }
         this.logger.error(
-          `Daily IBKR auto-sync failed for connection ${candidate.id}: ` +
+          `Daily ${candidate.provider} auto-sync failed for connection ${candidate.id}: ` +
             `${error instanceof Error ? error.message : String(error)}`,
         );
       }
@@ -93,11 +96,13 @@ export class BrokerSyncSchedulerService implements OnApplicationBootstrap {
 
   private async syncOneConnection(
     userId: string,
+    provider: BrokerProvider,
     portfolioId: string,
   ): Promise<void> {
     const { connection, token } =
       await this.connectionService.getDecryptedConnectionForSync(
         userId,
+        provider,
         portfolioId,
       );
     if (
@@ -111,6 +116,7 @@ export class BrokerSyncSchedulerService implements OnApplicationBootstrap {
     const { fromDate, toDate } = computeIncrementalSyncWindow(
       connection.lastSyncCursorDate,
       now,
+      connection.provider,
     );
     const run = await this.syncService.createRunningRun(
       userId,
