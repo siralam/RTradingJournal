@@ -35,6 +35,7 @@ import { Input } from '../ds-primitives/input';
 import { Label } from '../ds-primitives/label';
 import { Switch } from '../ds-primitives/switch';
 import { TimezoneCombobox } from '../ds-primitives/timezone-combobox';
+import { BrokerBadge } from './BrokerIcons';
 import { resolveBrokerSyncErrorMessage } from './brokerSyncFormat';
 
 export interface IbkrConnectionDialogProps {
@@ -218,6 +219,32 @@ function IbkrConnectionDialogBody({
         </AnnouncementBanner>
       )}
 
+      <div className="rounded-lg border border-border bg-surface-sunken/30">
+        <button
+          type="button"
+          onClick={() => setChecklistOpen((v) => !v)}
+          aria-expanded={checklistOpen}
+          className="w-full flex items-center justify-between px-3 py-2.5 text-sm font-medium text-fg hover:bg-surface-sunken/50 transition-colors rounded-lg"
+        >
+          <span>{t('brokerSync.connectionDialog.checklistTitle')}</span>
+          {checklistOpen ? (
+            <ChevronDown className="w-4 h-4 text-fg-muted" aria-hidden />
+          ) : (
+            <ChevronRight className="w-4 h-4 text-fg-muted" aria-hidden />
+          )}
+        </button>
+        {checklistOpen && (
+          <ol className="list-decimal list-inside space-y-1.5 border-t border-border px-3 py-3 text-xs text-fg-subtle leading-relaxed">
+            <li>{t('brokerSync.connectionDialog.checklistStep1')}</li>
+            <li>{t('brokerSync.connectionDialog.checklistStep2')}</li>
+            <li>{t('brokerSync.connectionDialog.checklistStep3')}</li>
+            <li>{t('brokerSync.connectionDialog.checklistStep4')}</li>
+            <li>{t('brokerSync.connectionDialog.checklistStep5')}</li>
+            <li>{t('brokerSync.connectionDialog.checklistStep6')}</li>
+          </ol>
+        )}
+      </div>
+
       <div className="space-y-1.5">
         <Label htmlFor="ibkr-token">
           {t('brokerSync.connectionDialog.token')}
@@ -314,32 +341,6 @@ function IbkrConnectionDialogBody({
         />
       </div>
 
-      <div className="rounded-lg border border-border">
-        <button
-          type="button"
-          onClick={() => setChecklistOpen((v) => !v)}
-          aria-expanded={checklistOpen}
-          className="w-full flex items-center justify-between px-3 py-2.5 text-sm font-medium text-fg hover:bg-surface-sunken/50 transition-colors rounded-lg"
-        >
-          <span>{t('brokerSync.connectionDialog.checklistTitle')}</span>
-          {checklistOpen ? (
-            <ChevronDown className="w-4 h-4 text-fg-muted" aria-hidden />
-          ) : (
-            <ChevronRight className="w-4 h-4 text-fg-muted" aria-hidden />
-          )}
-        </button>
-        {checklistOpen && (
-          <ol className="list-decimal list-inside space-y-1.5 border-t border-border px-3 py-3 text-xs text-fg-subtle leading-relaxed">
-            <li>{t('brokerSync.connectionDialog.checklistStep1')}</li>
-            <li>{t('brokerSync.connectionDialog.checklistStep2')}</li>
-            <li>{t('brokerSync.connectionDialog.checklistStep3')}</li>
-            <li>{t('brokerSync.connectionDialog.checklistStep4')}</li>
-            <li>{t('brokerSync.connectionDialog.checklistStep5')}</li>
-            <li>{t('brokerSync.connectionDialog.checklistStep6')}</li>
-          </ol>
-        )}
-      </div>
-
       <DialogFooter className="flex-col-reverse sm:flex-row sm:justify-between gap-2 pt-2">
         <div>
           {isConnected && (
@@ -399,10 +400,17 @@ export function IbkrConnectionDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{t('brokerSync.connectionDialog.title')}</DialogTitle>
-          <DialogDescription>
-            {t('brokerSync.connectionDialog.description')}
-          </DialogDescription>
+          <div className="flex items-start gap-3">
+            <BrokerBadge provider="IBKR" size="md" />
+            <div className="space-y-1">
+              <DialogTitle>
+                {t('brokerSync.connectionDialog.title')}
+              </DialogTitle>
+              <DialogDescription>
+                {t('brokerSync.connectionDialog.description')}
+              </DialogDescription>
+            </div>
+          </div>
         </DialogHeader>
         {open && (
           <IbkrConnectionDialogBody

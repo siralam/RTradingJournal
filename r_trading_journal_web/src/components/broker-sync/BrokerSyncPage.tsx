@@ -5,9 +5,11 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   CalendarRange,
   Check,
+  ChevronRight,
   History,
   Inbox,
   Loader2,
+  Plus,
   RefreshCw,
   Settings,
   X,
@@ -65,6 +67,7 @@ import {
 import { PendingItemList } from './PendingItemList';
 import { PendingItemEditDialog } from './PendingItemEditDialog';
 import { BulkSyncDialog } from './BulkSyncDialog';
+import { BrokerBadge } from './BrokerIcons';
 import { IbkrConnectionDialog } from './IbkrConnectionDialog';
 
 type PageTab = 'pending' | 'history' | 'dismissed';
@@ -337,70 +340,13 @@ export function BrokerSyncPage() {
         bulkBarVisible ? 'space-y-5 pb-36 md:pb-24' : 'space-y-5 pb-10 md:pb-6'
       }
     >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h1 className="m-0 text-[19px] font-bold leading-tight tracking-tight text-fg md:text-[22px]">
-            {t('brokerSync.title')}
-          </h1>
-          <p className="mt-1 text-[13px] text-fg-muted">
-            {t('brokerSync.subtitle')}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {isConnected ? (
-            <>
-              <Button
-                type="button"
-                size="sm"
-                disabled={
-                  notConfigured ||
-                  triggerSyncMutation.isPending ||
-                  runningRun !== null
-                }
-                onClick={() => void handleSyncNow()}
-              >
-                {triggerSyncMutation.isPending || runningRun !== null ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <RefreshCw className="w-4 h-4" />
-                )}
-                {triggerSyncMutation.isPending || runningRun !== null
-                  ? t('brokerSync.actions.syncing')
-                  : t('brokerSync.actions.syncNow')}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={notConfigured || runningRun !== null}
-                onClick={() => setBulkSyncOpen(true)}
-              >
-                <CalendarRange className="w-4 h-4" />
-                {t('brokerSync.actions.importRange')}
-              </Button>
-              <Button
-                type="button"
-                size="icon"
-                disabled={notConfigured}
-                onClick={() => setConnectionOpen(true)}
-                aria-label={t('brokerSync.actions.settings')}
-                title={t('brokerSync.actions.settings')}
-              >
-                <Settings className="w-4 h-4" />
-              </Button>
-            </>
-          ) : (
-            <Button
-              type="button"
-              size="sm"
-              disabled={notConfigured || connectionQuery.isLoading}
-              onClick={() => setConnectionOpen(true)}
-            >
-              {t('brokerSync.actions.connect')}
-            </Button>
-          )}
-        </div>
+      <div>
+        <h1 className="m-0 text-[19px] font-bold leading-tight tracking-tight text-fg md:text-[22px]">
+          {t('brokerSync.title')}
+        </h1>
+        <p className="mt-1 text-[13px] text-fg-muted">
+          {t('brokerSync.subtitle')}
+        </p>
       </div>
 
       {notConfigured && (
@@ -473,44 +419,170 @@ export function BrokerSyncPage() {
       {!connectionQuery.isLoading &&
         !connectionQuery.isError &&
         !isConnected && (
-          <Card>
-            <EmptyState
-              icon={RefreshCw}
-              title={t('brokerSync.empty.notConnectedTitle')}
-              description={t('brokerSync.empty.notConnectedDesc')}
-              actionLabel={t('brokerSync.actions.connect')}
-              onAction={() => setConnectionOpen(true)}
-            />
-          </Card>
+          <section
+            aria-labelledby="broker-sync-connect-heading"
+            className="space-y-3"
+          >
+            <div>
+              <h2
+                id="broker-sync-connect-heading"
+                className="text-sm font-semibold text-fg"
+              >
+                {t('brokerSync.brokers.connectTitle')}
+              </h2>
+              <p className="mt-1 text-xs text-fg-muted">
+                {t('brokerSync.brokers.connectDesc')}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <button
+                type="button"
+                disabled={notConfigured}
+                onClick={() => setConnectionOpen(true)}
+                className="ds-card group flex flex-col justify-between gap-4 p-4 text-left transition-colors hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <BrokerBadge provider="IBKR" size="lg" />
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-fg truncate">
+                          {t('brokerSync.brokers.ibkr.name')}
+                        </div>
+                        <div className="text-xs text-fg-muted truncate">
+                          {t('brokerSync.brokers.ibkr.method')}
+                        </div>
+                      </div>
+                    </div>
+                    <Pill variant="neutral" className="shrink-0">
+                      {t('brokerSync.brokers.readOnly')}
+                    </Pill>
+                  </div>
+                  <p className="text-xs text-fg-muted leading-relaxed">
+                    {t('brokerSync.brokers.ibkr.supported')}
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between pt-3 border-t border-border/60 text-xs font-medium text-primary">
+                  <span>{t('brokerSync.brokers.connectAction')}</span>
+                  <ChevronRight
+                    className="w-4 h-4 transition-transform group-hover:translate-x-0.5"
+                    aria-hidden
+                  />
+                </div>
+              </button>
+
+              <div className="rounded-xl border border-dashed border-border bg-surface-sunken/30 p-4 flex flex-col justify-between gap-4">
+                <div className="space-y-3">
+                  <div className="flex items-center gap-3">
+                    <span className="w-12 h-12 rounded-xl bg-surface-sunken border border-border/60 inline-flex items-center justify-center shrink-0 text-fg-muted">
+                      <Plus className="w-5 h-5" aria-hidden />
+                    </span>
+                    <div>
+                      <div className="text-sm font-semibold text-fg">
+                        {t('brokerSync.brokers.moreTitle')}
+                      </div>
+                      <div className="text-xs text-fg-muted">
+                        {t('brokerSync.brokers.comingSoon')}
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-xs text-fg-muted leading-relaxed">
+                    {t('brokerSync.brokers.moreDesc')}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
         )}
 
       {isConnected && connection && (
         <>
-          <Card className="p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="text-sm font-semibold text-fg">
-                  {t('brokerSync.status.provider')}
-                </span>
-                {connection.lastSyncStatus === 'TOKEN_EXPIRED' ? (
-                  <Pill variant="destructive">
-                    {t('brokerSync.status.tokenExpired')}
-                  </Pill>
-                ) : connection.lastSyncStatus === 'ERROR' ? (
-                  <Pill variant="warning">{t('brokerSync.status.error')}</Pill>
-                ) : (
-                  <Pill variant="success">{t('brokerSync.status.ok')}</Pill>
-                )}
-                {connection.tokenLast4 && (
-                  <span className="text-xs font-mono text-fg-muted">
-                    {t('brokerSync.status.tokenMasked', {
-                      last4: connection.tokenLast4,
-                    })}
-                  </span>
-                )}
+          <section
+            aria-label={t('brokerSync.brokers.connectedTitle')}
+            className="space-y-3"
+          >
+            <Card className="p-4 space-y-3">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-3 min-w-0">
+                  <BrokerBadge provider="IBKR" size="md" />
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-fg">
+                        {t('brokerSync.brokers.ibkr.name')}
+                      </span>
+                      {connection.lastSyncStatus === 'TOKEN_EXPIRED' ? (
+                        <Pill variant="destructive">
+                          {t('brokerSync.status.tokenExpired')}
+                        </Pill>
+                      ) : connection.lastSyncStatus === 'ERROR' ? (
+                        <Pill variant="warning">
+                          {t('brokerSync.status.error')}
+                        </Pill>
+                      ) : (
+                        <Pill variant="success">
+                          {t('brokerSync.status.ok')}
+                        </Pill>
+                      )}
+                      {connection.tokenLast4 && (
+                        <span className="text-xs font-mono text-fg-muted">
+                          {t('brokerSync.status.tokenMasked', {
+                            last4: connection.tokenLast4,
+                          })}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-fg-muted">
+                      {t('brokerSync.brokers.ibkr.method')}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={
+                      notConfigured ||
+                      triggerSyncMutation.isPending ||
+                      runningRun !== null
+                    }
+                    onClick={() => void handleSyncNow()}
+                  >
+                    {triggerSyncMutation.isPending || runningRun !== null ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-4 h-4" />
+                    )}
+                    {triggerSyncMutation.isPending || runningRun !== null
+                      ? t('brokerSync.actions.syncing')
+                      : t('brokerSync.actions.syncNow')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={notConfigured || runningRun !== null}
+                    onClick={() => setBulkSyncOpen(true)}
+                  >
+                    <CalendarRange className="w-4 h-4" />
+                    {t('brokerSync.actions.importRange')}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    disabled={notConfigured}
+                    onClick={() => setConnectionOpen(true)}
+                    aria-label={t('brokerSync.actions.settings')}
+                    title={t('brokerSync.actions.settings')}
+                  >
+                    <Settings className="w-4 h-4" />
+                  </Button>
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-fg-muted">
+              <div className="border-t border-border/70 pt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-fg-muted">
                 <span>
                   {t('brokerSync.status.queryId')}:{' '}
                   <strong className="font-mono text-fg">
@@ -550,8 +622,8 @@ export function BrokerSyncPage() {
                   </span>
                 )}
               </div>
-            </div>
-          </Card>
+            </Card>
+          </section>
 
           <Tabs
             value={activeTab}

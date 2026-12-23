@@ -1570,9 +1570,23 @@
   },
   "brokerSync": {
     "title": "Broker sync",
-    "subtitle": "Pull Interactive Brokers activity via Flex Web Service, review each item, and approve before importing.",
+    "subtitle": "Pull activity from connected brokers, review each item, and approve before importing.",
+    "brokers": {
+      "connectTitle": "Connect a broker",
+      "connectDesc": "Choose a broker below to connect a read-only feed. New trades, dividends, cashflows, and FX conversions stage in your inbox for review before entering your journal.",
+      "connectedTitle": "Connected brokers",
+      "connectAction": "Set up connection",
+      "readOnly": "Read-only",
+      "moreTitle": "More brokers",
+      "comingSoon": "Coming soon",
+      "moreDesc": "Additional broker integrations will appear here as they are added.",
+      "ibkr": {
+        "name": "Interactive Brokers",
+        "method": "Flex Web Service",
+        "supported": "Stocks, ETFs, dividends, deposits, withdrawals, fees, and FX conversions."
+      }
+    },
     "actions": {
-      "connect": "Connect IBKR",
       "syncNow": "Sync now",
       "syncing": "Syncing...",
       "importRange": "Import date range",
@@ -1592,7 +1606,6 @@
       "updateToken": "Update token"
     },
     "status": {
-      "provider": "Interactive Brokers (Flex)",
       "ok": "Healthy",
       "tokenExpired": "Token expired",
       "error": "Sync error",
@@ -1611,8 +1624,6 @@
       "notConfiguredBanner": "Broker sync is not configured on this server yet."
     },
     "empty": {
-      "notConnectedTitle": "No broker connected",
-      "notConnectedDesc": "Connect your Interactive Brokers account with a read-only Flex Web Service token to stage trades, dividends, cashflows, and FX conversions for review.",
       "pendingTitle": "Inbox is clear",
       "pendingDesc": "New IBKR activity will appear here after your next sync for you to review and approve.",
       "dismissedTitle": "No dismissed items",
@@ -1753,7 +1764,7 @@
       "queryIdPlaceholder": "e.g. 123456",
       "queryIdInvalid": "Query ID may only contain letters, digits, _ or -.",
       "reportTimezone": "Report timezone",
-      "reportTimezoneHint": "Must match the timezone used by your IBKR Flex Query (default: America/New_York).",
+      "reportTimezoneHint": "IBKR Flex Queries have no timezone setting and use America/New_York by default. Leave as default unless your IBKR account reports in another timezone.",
       "autoSyncLabel": "Daily automatic sync",
       "autoSyncDesc": "Check for new activity once a day and stage items for your review.",
       "testSuccess": "Connection works — IBKR accepted the token and Query ID.",
@@ -1762,13 +1773,13 @@
       "disconnectTitle": "Disconnect Interactive Brokers?",
       "disconnectMessage": "This deletes your saved Flex token, sync history, and staged inbox items. Entries you already approved stay in your journal.",
       "disconnectSuccess": "IBKR connection removed.",
-      "checklistTitle": "How to set up your IBKR Flex Query",
+      "checklistTitle": "How to get your Flex token & Query ID",
       "checklistStep1": "Sign in to IBKR Client Portal and open Performance & Reports → Flex Queries.",
-      "checklistStep2": "Create a new Activity Flex Query with format XML (not CSV).",
-      "checklistStep3": "Enable Trades (include Execution / Order details) and Cash Transactions (include Detail level).",
-      "checklistStep4": "Save the query and copy its numeric Query ID into the field above.",
-      "checklistStep5": "Under Flex Web Service Configuration, enable the service and generate a read-only token, then paste it above.",
-      "checklistStep6": "Match Report timezone to your Flex Query's date/time zone (IBKR defaults to America/New_York)."
+      "checklistStep2": "On that main Flex Queries page, find Flex Web Service Configuration, click its gear icon (⚙️), turn on Flex Web Service Status, and click Save.",
+      "checklistStep3": "Set Should Expire After to 1 Year (leave Valid For IP Address blank unless you have a static IP), click Generate New Token, and copy the Current Token immediately (IBKR hides it after you leave the page). Paste it into Flex Web Service token below.",
+      "checklistStep4": "Back on the Flex Queries page, create a new Activity Flex Query with format XML (not CSV), and enable Trades (Execution / Order details) and Cash Transactions (Detail level).",
+      "checklistStep5": "Save the query, click the i (info) icon next to it on the Flex Queries list, and copy its numeric Query ID below.",
+      "checklistStep6": "Leave Report timezone at America/New_York — IBKR Flex Queries have no timezone dropdown and output Eastern Time by default."
     },
     "validation": {
       "INVALID_STOCK_SYMBOL": "Stock symbol was not found. Update the symbol or check the currency.",

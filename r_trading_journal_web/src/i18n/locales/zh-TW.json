@@ -1570,9 +1570,23 @@
   },
   "brokerSync": {
     "title": "券商同步",
-    "subtitle": "透過 Flex Web Service 擷取盈透證券活動紀錄，逐筆審核並核准後才會匯入。",
+    "subtitle": "從已連結的券商同步活動，逐筆審核並核准後寫入日誌。",
+    "brokers": {
+      "connectTitle": "連結券商",
+      "connectDesc": "選擇下方券商以建立唯讀同步。新的交易、股息、現金流與換匯紀錄會先暫存至收件匣，經您審核核准後才寫入日誌。",
+      "connectedTitle": "已連結券商",
+      "connectAction": "設定連線",
+      "readOnly": "唯讀",
+      "moreTitle": "更多券商",
+      "comingSoon": "即將推出",
+      "moreDesc": "未來新增其他券商整合時會顯示於此。",
+      "ibkr": {
+        "name": "盈透證券（Interactive Brokers）",
+        "method": "Flex Web Service",
+        "supported": "支援股票、ETF、股息、出入金、費用與換匯。"
+      }
+    },
     "actions": {
-      "connect": "連結 IBKR",
       "syncNow": "立即同步",
       "syncing": "同步中...",
       "importRange": "匯入指定區間",
@@ -1592,7 +1606,6 @@
       "updateToken": "更新權杖"
     },
     "status": {
-      "provider": "盈透證券 (Flex)",
       "ok": "正常",
       "tokenExpired": "權杖已失效",
       "error": "同步錯誤",
@@ -1611,8 +1624,6 @@
       "notConfiguredBanner": "此伺服器尚未設定券商同步功能。"
     },
     "empty": {
-      "notConnectedTitle": "尚未連結券商",
-      "notConnectedDesc": "使用唯讀的 Flex Web Service 權杖連結您的盈透證券帳戶，將交易、股息、現金流與外匯兌換暫存至此待您審核。",
       "pendingTitle": "待審核收件匣是空的",
       "pendingDesc": "下次同步後，新的 IBKR 活動項目會顯示在這裡供您檢查與核准。",
       "dismissedTitle": "沒有已略過的項目",
@@ -1753,7 +1764,7 @@
       "queryIdPlaceholder": "例如：123456",
       "queryIdInvalid": "Query ID 僅能包含英文字母、數字、_ 或 -。",
       "reportTimezone": "報表時區",
-      "reportTimezoneHint": "須與您 IBKR Flex Query 的時區設定一致（預設：America/New_York）。",
+      "reportTimezoneHint": "IBKR Flex Query 介面沒有時區選項，預設使用 America/New_York。除非您的帳戶改過報表時區，否則保持預設即可。",
       "autoSyncLabel": "每日自動同步",
       "autoSyncDesc": "每天自動檢查新活動並暫存至待審核收件匣。",
       "testSuccess": "連線測試成功 — IBKR 已接受此權杖與 Query ID。",
@@ -1762,13 +1773,13 @@
       "disconnectTitle": "確定要解除連結盈透證券嗎？",
       "disconnectMessage": "這會刪除已儲存的 Flex 權杖、同步紀錄與所有待審核／已略過的暫存項目。已核准匯入日誌的紀錄會保留。",
       "disconnectSuccess": "已解除 IBKR 連線。",
-      "checklistTitle": "如何設定 IBKR Flex Query",
+      "checklistTitle": "如何取得 Flex 權杖與 Query ID",
       "checklistStep1": "登入 IBKR Client Portal，前往 Performance & Reports → Flex Queries。",
-      "checklistStep2": "建立新的 Activity Flex Query，格式請選擇 XML（勿選 CSV）。",
-      "checklistStep3": "勾選 Trades（包含 Execution / Order 明細）與 Cash Transactions（包含 Detail 層級）。",
-      "checklistStep4": "儲存查詢後，將數字 Query ID 複製貼上到上方欄位。",
-      "checklistStep5": "在 Flex Web Service Configuration 啟用服務並產生唯讀權杖，再貼到上方欄位。",
-      "checklistStep6": "將「報表時區」設為與 Flex Query 相同的日期／時間時區（IBKR 預設為 America/New_York）。"
+      "checklistStep2": "在 Flex Queries 主頁找到 Flex Web Service Configuration，點擊齒輪圖示（⚙️），開啟 Flex Web Service Status 並按 Save。",
+      "checklistStep3": "將 Should Expire After 設為 1 Year（除非有固定 IP，否則 Valid For IP Address 留空），按 Generate New Token，並立即複製 Current Token（離開頁面後 IBKR 不會再顯示），貼到下方的「Flex Web Service 權杖」欄位。",
+      "checklistStep4": "回到 Flex Queries 主頁，建立新的 Activity Flex Query，格式選擇 XML（勿選 CSV），並勾選 Trades（含 Execution / Order 明細）與 Cash Transactions（含 Detail 層級）。",
+      "checklistStep5": "儲存查詢後，在 Flex Queries 清單點擊該查詢旁的 i（資訊）圖示，將數字 Query ID 複製貼到下方欄位。",
+      "checklistStep6": "「報表時區」維持預設的 America/New_York 即可 — IBKR Flex Query 介面沒有時區選項，預設一律使用美東時間。"
     },
     "validation": {
       "INVALID_STOCK_SYMBOL": "找不到此股票代號，請修改代號或檢查幣別。",
