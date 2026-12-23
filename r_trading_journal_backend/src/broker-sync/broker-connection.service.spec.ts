@@ -111,6 +111,7 @@ describe('BrokerConnectionService', () => {
       flexQueryId: '12345',
       reportTimezone: 'America/New_York',
       autoSyncEnabled: true,
+      autoApproveEnabled: false,
       lastSyncedAt: null,
       lastSyncCursorDate: null,
       lastSyncStatus: BrokerConnectionStatus.OK,
@@ -131,6 +132,7 @@ describe('BrokerConnectionService', () => {
     );
     expect(dto.reportTimezone).toBe('America/New_York');
     expect(dto.tokenLast4).toBe('7890');
+    expect(dto.autoApproveEnabled).toBe(false);
     expect('encryptedToken' in dto).toBe(false);
     expect(JSON.stringify(dto)).not.toContain('12345678901234567890');
   });
@@ -244,6 +246,7 @@ describe('BrokerConnectionService', () => {
       flexQueryId: '12345',
       reportTimezone: 'America/New_York',
       autoSyncEnabled: true,
+      autoApproveEnabled: false,
       lastSyncedAt: null,
       lastSyncCursorDate: null,
       lastSyncStatus: BrokerConnectionStatus.OK,

@@ -86,6 +86,9 @@ function FutuConnectionDialogBody({
   const [autoSyncEnabled, setAutoSyncEnabled] = useState(() =>
     connection?.connected ? connection.autoSyncEnabled : true,
   );
+  const [autoApproveEnabled, setAutoApproveEnabled] = useState(() =>
+    connection?.connected ? connection.autoApproveEnabled : false,
+  );
   const [checklistOpen, setChecklistOpen] = useState(
     () => !connection?.connected,
   );
@@ -210,6 +213,7 @@ function FutuConnectionDialogBody({
         defaultCashLogCurrency,
         reportTimezone,
         autoSyncEnabled,
+        autoApproveEnabled,
       });
       setAppKey('');
       setPrivateKeyPem('');
@@ -506,6 +510,26 @@ function FutuConnectionDialogBody({
           id="futu-auto-sync"
           checked={autoSyncEnabled}
           onCheckedChange={setAutoSyncEnabled}
+          disabled={busy}
+        />
+      </div>
+
+      <div className="flex items-start justify-between gap-4 rounded-lg border border-border p-3">
+        <div className="space-y-0.5">
+          <label
+            htmlFor="futu-auto-approve"
+            className="text-sm font-medium text-fg cursor-pointer"
+          >
+            {t('brokerSync.connectionDialog.autoApproveLabel')}
+          </label>
+          <p className="text-xs text-fg-muted">
+            {t('brokerSync.connectionDialog.autoApproveDesc')}
+          </p>
+        </div>
+        <Switch
+          id="futu-auto-approve"
+          checked={autoApproveEnabled}
+          onCheckedChange={setAutoApproveEnabled}
           disabled={busy}
         />
       </div>

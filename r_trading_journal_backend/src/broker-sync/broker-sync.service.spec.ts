@@ -22,6 +22,7 @@ import {
   IbkrFlexError,
 } from './broker-sync.constants';
 import { BrokerConnectionService } from './broker-connection.service';
+import { BrokerApproveService } from './broker-approve.service';
 import { BrokerItemResolverService } from './broker-item-resolver.service';
 import { IbkrFlexApiError, IbkrFlexClient } from './ibkr/ibkr-flex.client';
 import { IbkrSyncAdapter } from './ibkr/ibkr-sync.adapter';
@@ -42,6 +43,7 @@ const makeConnection = (
   providerConfig: null,
   reportTimezone: 'America/New_York',
   autoSyncEnabled: true,
+  autoApproveEnabled: false,
   lastSyncedAt: null,
   lastSyncCursorDate: new Date('2026-12-20T00:00:00.000Z'),
   lastSyncStatus: BrokerConnectionStatus.OK,
@@ -61,6 +63,7 @@ function makeService() {
     encryptedToken: 'enc',
     flexQueryId: '12345',
     providerConfig: null,
+    autoApproveEnabled: false,
     lastSyncStatus: BrokerConnectionStatus.OK,
   });
   const itemFindMany = jest.fn();
@@ -124,11 +127,19 @@ function makeService() {
     resolveAndValidateDraft,
   } as unknown as BrokerItemResolverService;
 
+  const autoApproveSyncRunItems = jest
+    .fn()
+    .mockResolvedValue({ approvedCount: 0, createdPositionCount: 0 });
+  const approveService = {
+    autoApproveSyncRunItems,
+  } as unknown as BrokerApproveService;
+
   return {
     service: new BrokerSyncService(
       prisma,
       connectionService,
       itemResolver,
+      approveService,
       notifications,
       ibkrAdapter,
       futuAdapter,
@@ -145,6 +156,8 @@ function makeService() {
     connectionService,
     ibkrClient,
     resolveAndValidateDraft,
+    autoApproveSyncRunItems,
+    createForUser,
   };
 }
 
@@ -762,5 +775,147 @@ describe('BrokerSyncService', () => {
       { data: { validationErrors: string[] } },
     ];
     expect(secondUpdate[0].data.validationErrors).toEqual([]);
+  });
+
+  it('auto-approves clean items when autoApproveEnabled is true and sends auto-import notifications', async () => {
+    const h = makeService();
+    const conn = makeConnection({ autoApproveEnabled: true });
+    h.connFindUnique.mockResolvedValue({
+      encryptedToken: 'enc',
+      flexQueryId: '12345',
+      providerConfig: null,
+      autoApproveEnabled: true,
+      lastSyncStatus: BrokerConnectionStatus.OK,
+    });
+    (h.ibkrClient.fetchActivityXmlForRange as jest.Mock).mockResolvedValue([
+      SAMPLE_XML('U123456'),
+    ]);
+    h.itemFindMany.mockResolvedValue([]);
+    h.resolveAndValidateDraft.mockResolvedValue({
+      draft: {
+        recordKind: 'TRADE',
+        date: '2026-12-15T14:30:00.000Z',
+        symbol: 'AAPL',
+        listingExchange: null,
+        isin: null,
+        conid: null,
+        description: null,
+        side: 'BUY',
+        quantity: '2',
+        price: '190',
+        fees: '1',
+        currency: 'USD',
+        remarks: null,
+      },
+      validationErrors: [],
+      targetMode: BrokerTargetMode.CREATE_NEW,
+      targetPositionId: null,
+      newPositionGroupKey: 'new:AAPL:USD',
+      resolvedStock: null,
+    });
+    h.itemCreateMany.mockResolvedValue({ count: 2 });
+    h.autoApproveSyncRunItems.mockResolvedValue({
+      approvedCount: 1,
+      createdPositionCount: 1,
+    });
+    h.runUpdate.mockImplementation(({ data }) =>
+      Promise.resolve({
+        id: 'run-1',
+        userId: 'u1',
+        connectionId: conn.id,
+        trigger: BrokerSyncTrigger.MANUAL,
+        fromDate: new Date('2026-12-01T00:00:00.000Z'),
+        toDate: new Date('2026-12-16T00:00:00.000Z'),
+        createdAt: new Date('2026-12-22T00:00:00.000Z'),
+        ...data,
+      }),
+    );
+
+    const dto = await h.service.executeSyncRun(
+      'u1',
+      'run-1',
+      conn,
+      'secret',
+      '2026-12-01',
+      '2026-12-16',
+      new Date('2026-12-22T00:00:00.000Z'),
+    );
+
+    expect(h.autoApproveSyncRunItems).toHaveBeenCalledWith('u1', 'run-1');
+    expect(dto.stagedCount).toBe(1);
+    expect(dto.autoApprovedCount).toBe(1);
+    expect(h.createForUser).toHaveBeenCalledWith(
+      'u1',
+      expect.objectContaining({
+        title: 'Broker sync completed',
+        body: 'Auto-imported 1 item from IBKR; 1 item needs review.',
+      }),
+    );
+  });
+
+  it('catches autoApproveSyncRunItems failures and leaves items pending', async () => {
+    const h = makeService();
+    const conn = makeConnection({ autoApproveEnabled: true });
+    h.connFindUnique.mockResolvedValue({
+      encryptedToken: 'enc',
+      flexQueryId: '12345',
+      providerConfig: null,
+      autoApproveEnabled: true,
+      lastSyncStatus: BrokerConnectionStatus.OK,
+    });
+    (h.ibkrClient.fetchActivityXmlForRange as jest.Mock).mockResolvedValue([
+      SAMPLE_XML('U123456'),
+    ]);
+    h.itemFindMany.mockResolvedValue([]);
+    h.resolveAndValidateDraft.mockResolvedValue({
+      draft: {
+        recordKind: 'TRADE',
+        date: '2026-12-15T14:30:00.000Z',
+        symbol: 'AAPL',
+        listingExchange: null,
+        isin: null,
+        conid: null,
+        description: null,
+        side: 'BUY',
+        quantity: '2',
+        price: '190',
+        fees: '1',
+        currency: 'USD',
+        remarks: null,
+      },
+      validationErrors: [],
+      targetMode: BrokerTargetMode.CREATE_NEW,
+      targetPositionId: null,
+      newPositionGroupKey: 'new:AAPL:USD',
+      resolvedStock: null,
+    });
+    h.itemCreateMany.mockResolvedValue({ count: 1 });
+    h.autoApproveSyncRunItems.mockRejectedValue(new Error('DB hiccup'));
+    h.runUpdate.mockImplementation(({ data }) =>
+      Promise.resolve({
+        id: 'run-1',
+        userId: 'u1',
+        connectionId: conn.id,
+        trigger: BrokerSyncTrigger.MANUAL,
+        fromDate: new Date('2026-12-01T00:00:00.000Z'),
+        toDate: new Date('2026-12-16T00:00:00.000Z'),
+        createdAt: new Date('2026-12-22T00:00:00.000Z'),
+        ...data,
+      }),
+    );
+
+    const dto = await h.service.executeSyncRun(
+      'u1',
+      'run-1',
+      conn,
+      'secret',
+      '2026-12-01',
+      '2026-12-16',
+      new Date('2026-12-22T00:00:00.000Z'),
+    );
+
+    expect(dto.status).toBe(BrokerSyncRunStatus.COMPLETED);
+    expect(dto.stagedCount).toBe(1);
+    expect(dto.autoApprovedCount).toBe(0);
   });
 });

@@ -35,6 +35,7 @@ import {
 import { Decimal, ZERO } from '../common/decimal';
 import {
   BrokerSyncError,
+  BrokerValidationError,
   type BrokerValidationErrorCode,
 } from './broker-sync.constants';
 import {
@@ -63,6 +64,27 @@ interface PreparedApprovalItem {
   newPositionGroupKey: string | null;
   resolvedStock: ResolvedStockIdentity | null;
   resolvedCrypto: ResolvedCryptoIdentity | null;
+  persistResolvedTarget?: boolean;
+}
+
+function storedValidationErrors(raw: unknown): BrokerValidationErrorCode[] {
+  return Array.isArray(raw) ? (raw as BrokerValidationErrorCode[]) : [];
+}
+
+function mergeCurrencyUnconfirmed(
+  existingErrors: unknown,
+  resolvedErrors: BrokerValidationErrorCode[],
+): BrokerValidationErrorCode[] {
+  const hadUnconfirmed = storedValidationErrors(existingErrors).includes(
+    BrokerValidationError.CURRENCY_UNCONFIRMED,
+  );
+  if (
+    !hadUnconfirmed ||
+    resolvedErrors.includes(BrokerValidationError.CURRENCY_UNCONFIRMED)
+  ) {
+    return resolvedErrors;
+  }
+  return [...resolvedErrors, BrokerValidationError.CURRENCY_UNCONFIRMED];
 }
 
 type PrimeTarget =
@@ -127,28 +149,7 @@ export class BrokerApproveService {
       });
     }
 
-    const referencedTagIds = new Set<string>();
-    for (const item of items) {
-      const draft = item.draftPayload as unknown as StagedBrokerDraft;
-      for (const tagId of draft.tags ?? []) {
-        referencedTagIds.add(tagId);
-      }
-    }
-    const validTagIds =
-      referencedTagIds.size > 0
-        ? new Set(
-            (
-              await this.prisma.tag.findMany({
-                where: {
-                  userId,
-                  id: { in: [...referencedTagIds] },
-                  deletedAt: null,
-                },
-                select: { id: true },
-              })
-            ).map((t) => t.id),
-          )
-        : new Set<string>();
+    const validTagIds = await this.loadValidTagIds(userId, items);
 
     const identityCache = new Map<string, StockIdentity>();
     const cryptoIdentityCache = new Map<
@@ -176,9 +177,13 @@ export class BrokerApproveService {
         defaultTargetCache,
         validTagIds,
       });
+      const validationErrors = mergeCurrencyUnconfirmed(
+        item.validationErrors,
+        resolved.validationErrors,
+      );
 
-      if (resolved.validationErrors.length > 0) {
-        invalidItems.push({ id: item.id, errors: resolved.validationErrors });
+      if (validationErrors.length > 0) {
+        invalidItems.push({ id: item.id, errors: validationErrors });
       }
       prepared.push({
         item,
@@ -199,6 +204,185 @@ export class BrokerApproveService {
       });
     }
 
+    return this.commitPreparedItems(userId, prepared);
+  }
+
+  async autoApproveSyncRunItems(
+    userId: string,
+    syncRunId: string,
+  ): Promise<ApproveBrokerPendingItemsResponseDto> {
+    const items = await this.prisma.brokerPendingItem.findMany({
+      where: {
+        userId,
+        syncRunId,
+        status: BrokerPendingItemStatus.PENDING,
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    if (items.length === 0) {
+      return { approvedCount: 0, createdPositionCount: 0 };
+    }
+
+    const candidates: BrokerPendingItem[] = [];
+    const deferredDividends: BrokerPendingItem[] = [];
+    for (const item of items) {
+      const errs = storedValidationErrors(item.validationErrors);
+      if (errs.length === 0) {
+        candidates.push(item);
+      } else if (
+        item.recordKind === BrokerPendingRecordKind.DIVIDEND &&
+        errs.length === 1 &&
+        errs[0] === BrokerValidationError.TARGET_POSITION_REQUIRED
+      ) {
+        deferredDividends.push(item);
+      }
+    }
+
+    const validTagIds = await this.loadValidTagIds(userId, items);
+    const identityCache = new Map<string, StockIdentity>();
+    const cryptoIdentityCache = new Map<
+      string,
+      ResolvedCryptoIdentity | null
+    >();
+    const defaultTargetCache = new Map<string, string | null>();
+
+    let totalApproved = 0;
+    let totalCreatedPositions = 0;
+
+    if (candidates.length > 0) {
+      const pass1Prepared: PreparedApprovalItem[] = [];
+      for (const item of candidates) {
+        const resolved = await this.itemResolver.resolveAndValidateDraft({
+          userId,
+          portfolioId: item.portfolioId,
+          recordKind: item.recordKind,
+          draft: item.draftPayload as unknown as StagedBrokerDraft,
+          targetMode: item.targetMode,
+          targetPositionId: item.targetPositionId,
+          explicitTarget: item.targetMode !== null,
+          identityCache,
+          cryptoIdentityCache,
+          defaultTargetCache,
+          validTagIds,
+        });
+        const validationErrors = mergeCurrencyUnconfirmed(
+          item.validationErrors,
+          resolved.validationErrors,
+        );
+        if (validationErrors.length > 0) {
+          await this.prisma.brokerPendingItem.update({
+            where: { id: item.id },
+            data: { validationErrors },
+          });
+          continue;
+        }
+        pass1Prepared.push({
+          item,
+          draft: resolved.draft,
+          targetMode: resolved.targetMode,
+          targetPositionId: resolved.targetPositionId,
+          newPositionGroupKey: resolved.newPositionGroupKey,
+          resolvedStock: resolved.resolvedStock,
+          resolvedCrypto: resolved.resolvedCrypto,
+        });
+      }
+
+      if (pass1Prepared.length > 0) {
+        const pass1Result = await this.commitPreparedItems(
+          userId,
+          pass1Prepared,
+        );
+        totalApproved += pass1Result.approvedCount;
+        totalCreatedPositions += pass1Result.createdPositionCount;
+      }
+    }
+
+    // Re-check same-run dividends after pass 1 creates new positions so initial BUY + DIVIDEND can both auto-import.
+    if (totalCreatedPositions > 0 && deferredDividends.length > 0) {
+      const freshTargetCache = new Map<string, string | null>();
+      const pass2Prepared: PreparedApprovalItem[] = [];
+      for (const item of deferredDividends) {
+        const resolved = await this.itemResolver.resolveAndValidateDraft({
+          userId,
+          portfolioId: item.portfolioId,
+          recordKind: item.recordKind,
+          draft: item.draftPayload as unknown as StagedBrokerDraft,
+          explicitTarget: false,
+          identityCache,
+          cryptoIdentityCache,
+          defaultTargetCache: freshTargetCache,
+          validTagIds,
+        });
+        const validationErrors = mergeCurrencyUnconfirmed(
+          item.validationErrors,
+          resolved.validationErrors,
+        );
+        if (
+          validationErrors.length > 0 ||
+          resolved.targetMode !== BrokerTargetMode.EXISTING_POSITION ||
+          !resolved.targetPositionId
+        ) {
+          continue;
+        }
+        pass2Prepared.push({
+          item,
+          draft: resolved.draft,
+          targetMode: resolved.targetMode,
+          targetPositionId: resolved.targetPositionId,
+          newPositionGroupKey: resolved.newPositionGroupKey,
+          resolvedStock: resolved.resolvedStock,
+          resolvedCrypto: resolved.resolvedCrypto,
+          persistResolvedTarget: true,
+        });
+      }
+
+      if (pass2Prepared.length > 0) {
+        const pass2Result = await this.commitPreparedItems(
+          userId,
+          pass2Prepared,
+        );
+        totalApproved += pass2Result.approvedCount;
+        totalCreatedPositions += pass2Result.createdPositionCount;
+      }
+    }
+
+    return {
+      approvedCount: totalApproved,
+      createdPositionCount: totalCreatedPositions,
+    };
+  }
+
+  private async loadValidTagIds(
+    userId: string,
+    items: BrokerPendingItem[],
+  ): Promise<Set<string>> {
+    const referencedTagIds = new Set<string>();
+    for (const item of items) {
+      const draft = item.draftPayload as unknown as StagedBrokerDraft;
+      for (const tagId of draft.tags ?? []) {
+        referencedTagIds.add(tagId);
+      }
+    }
+    return referencedTagIds.size > 0
+      ? new Set(
+          (
+            await this.prisma.tag.findMany({
+              where: {
+                userId,
+                id: { in: [...referencedTagIds] },
+                deletedAt: null,
+              },
+              select: { id: true },
+            })
+          ).map((t) => t.id),
+        )
+      : new Set<string>();
+  }
+
+  private async commitPreparedItems(
+    userId: string,
+    prepared: PreparedApprovalItem[],
+  ): Promise<ApproveBrokerPendingItemsResponseDto> {
     prepared.sort((a, b) => {
       const diff =
         new Date(a.draft.date).getTime() - new Date(b.draft.date).getTime();
@@ -514,6 +698,13 @@ export class BrokerApproveService {
               data: {
                 committedEntityType: 'TRANSACTION',
                 committedEntityId: txn.id,
+                ...(entry.persistResolvedTarget
+                  ? {
+                      targetMode: entry.targetMode,
+                      targetPositionId: entry.targetPositionId,
+                      validationErrors: [],
+                    }
+                  : {}),
               },
             });
           } else if (item.recordKind === BrokerPendingRecordKind.CASHFLOW) {

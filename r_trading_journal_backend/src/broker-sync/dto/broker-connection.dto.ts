@@ -79,6 +79,19 @@ export class UpsertIbkrConnectionDto {
   )
   @IsBoolean()
   autoSyncEnabled?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Whether valid synced items are automatically approved and imported without manual review.',
+    default: false,
+  })
+  @IsOptional()
+  // Read the raw payload value because global enableImplicitConversion coerces "false" to true before @IsBoolean runs.
+  @Transform(
+    ({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key],
+  )
+  @IsBoolean()
+  autoApproveEnabled?: boolean;
 }
 
 export class TestIbkrConnectionDto {
@@ -229,6 +242,19 @@ export class UpsertFutuConnectionDto {
   )
   @IsBoolean()
   autoSyncEnabled?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Whether valid synced items are automatically approved and imported without manual review.',
+    default: false,
+  })
+  @IsOptional()
+  // Read the raw payload value because global enableImplicitConversion coerces "false" to true before @IsBoolean runs.
+  @Transform(
+    ({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key],
+  )
+  @IsBoolean()
+  autoApproveEnabled?: boolean;
 }
 
 export class TestFutuConnectionDto {
@@ -290,6 +316,9 @@ export class BrokerConnectionResponseDto {
 
   @ApiProperty({ example: true })
   autoSyncEnabled: boolean;
+
+  @ApiProperty({ example: false })
+  autoApproveEnabled: boolean;
 
   @ApiProperty({ type: String, nullable: true })
   lastSyncedAt: string | null;

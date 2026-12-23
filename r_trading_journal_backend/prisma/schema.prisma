@@ -1244,6 +1244,7 @@ model BrokerConnection {
   providerConfig     Json?
   reportTimezone     String                 @default("America/New_York")
   autoSyncEnabled    Boolean                @default(true)
+  autoApproveEnabled Boolean                @default(false)
   lastSyncedAt       DateTime?
   lastSyncCursorDate DateTime?              @db.Date
   lastSyncStatus     BrokerConnectionStatus @default(OK)
@@ -1274,6 +1275,7 @@ model BrokerSyncRun {
   toDate               DateTime            @db.Date
   status               BrokerSyncRunStatus
   stagedCount          Int?
+  autoApprovedCount    Int?
   duplicateCount       Int?
   unsupportedCount     Int?
   unsupportedBreakdown Json?

@@ -6,6 +6,8 @@ import type { BrokerConnection, BrokerSyncRun } from '../../utils/api';
 
 const mockUseBrokerConnections = vi.fn();
 const mockUseBrokerSyncRuns = vi.fn();
+const mockUpsertIbkrConnection = vi.fn();
+const mockUpsertFutuConnection = vi.fn();
 const mockEmptyPagination = {
   page: 1,
   pageSize: 25,
@@ -23,6 +25,24 @@ vi.mock('../../hooks', () => ({
     },
     notifications: {
       all: ['notifications'],
+    },
+    positions: {
+      all: ['positions'],
+    },
+    transactions: {
+      all: ['transactions'],
+    },
+    cashflows: {
+      all: ['cashflows'],
+    },
+    fxConversions: {
+      all: ['fxConversions'],
+    },
+    batchPrices: {
+      all: ['batchPrices'],
+    },
+    portfolio: {
+      metrics: ['portfolio', 'metrics'],
     },
   },
   useBrokerConnections: () => mockUseBrokerConnections(),
@@ -52,11 +72,17 @@ vi.mock('../../hooks', () => ({
     mutateAsync: vi.fn(),
     isPending: false,
   }),
-  useUpsertIbkrConnection: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpsertIbkrConnection: () => ({
+    mutateAsync: mockUpsertIbkrConnection,
+    isPending: false,
+  }),
   useTestIbkrConnection: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useDeleteIbkrConnection: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useGenerateFutuKeyPair: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useUpsertFutuConnection: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpsertFutuConnection: () => ({
+    mutateAsync: mockUpsertFutuConnection,
+    isPending: false,
+  }),
   useTestFutuConnection: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useDeleteFutuConnection: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
@@ -93,6 +119,7 @@ const disconnectedIbkrFixture: BrokerConnection = {
   reportTimezone: 'America/New_York',
   tokenLast4: null,
   autoSyncEnabled: false,
+  autoApproveEnabled: false,
   lastSyncedAt: null,
   lastSyncCursorDate: null,
   lastSyncStatus: null,
@@ -109,6 +136,7 @@ const disconnectedFutuFixture: BrokerConnection = {
   reportTimezone: 'Asia/Hong_Kong',
   tokenLast4: null,
   autoSyncEnabled: false,
+  autoApproveEnabled: false,
   lastSyncedAt: null,
   lastSyncCursorDate: null,
   lastSyncStatus: null,
@@ -125,6 +153,7 @@ const connectedIbkrFixture: BrokerConnection = {
   reportTimezone: 'America/New_York',
   tokenLast4: '9876',
   autoSyncEnabled: true,
+  autoApproveEnabled: false,
   lastSyncedAt: null,
   lastSyncCursorDate: null,
   lastSyncStatus: 'OK',
@@ -141,6 +170,7 @@ const connectedFutuFixture: BrokerConnection = {
   reportTimezone: 'Asia/Hong_Kong',
   tokenLast4: '4321',
   autoSyncEnabled: true,
+  autoApproveEnabled: false,
   lastSyncedAt: null,
   lastSyncCursorDate: null,
   lastSyncStatus: 'OK',
@@ -250,6 +280,7 @@ describe('BrokerSyncPage', () => {
       toDate: '2026-12-23',
       status: 'RUNNING',
       stagedCount: null,
+      autoApprovedCount: null,
       duplicateCount: null,
       unsupportedCount: null,
       unsupportedBreakdown: null,
@@ -290,6 +321,48 @@ describe('BrokerSyncPage', () => {
     expect(
       screen.queryByText('brokerSync.brokers.addAnotherTitle'),
     ).not.toBeInTheDocument();
+  });
+
+  it('hides the page title visually on desktop while keeping it for mobile and sr-only', () => {
+    mockUseBrokerConnections.mockReturnValue({
+      data: [connectedIbkrFixture, disconnectedFutuFixture],
+      isLoading: false,
+      isError: false,
+      error: null,
+    });
+
+    renderWithQueryClient(<BrokerSyncPage />);
+
+    const heading = screen.getByRole('heading', { name: 'brokerSync.title' });
+    expect(heading.parentElement?.className).toContain('md:sr-only');
+  });
+
+  it('toggles autoApproveEnabled via provider upsert without sending secrets', () => {
+    mockUpsertIbkrConnection.mockResolvedValue({
+      ...connectedIbkrFixture,
+      autoApproveEnabled: true,
+    });
+    mockUseBrokerConnections.mockReturnValue({
+      data: [connectedIbkrFixture, disconnectedFutuFixture],
+      isLoading: false,
+      isError: false,
+      error: null,
+    });
+
+    renderWithQueryClient(<BrokerSyncPage />);
+
+    const autoApproveSwitch = screen.getByRole('switch', {
+      name: 'brokerSync.status.autoApproveLabel',
+    });
+    expect(autoApproveSwitch).toHaveAttribute('aria-checked', 'false');
+
+    fireEvent.click(autoApproveSwitch);
+    expect(mockUpsertIbkrConnection).toHaveBeenCalledWith({
+      flexQueryId: '123456',
+      reportTimezone: 'America/New_York',
+      autoSyncEnabled: true,
+      autoApproveEnabled: true,
+    });
   });
 });
 

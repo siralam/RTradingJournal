@@ -156,6 +156,7 @@ export class BrokerConnectionService {
             flexQueryId,
             reportTimezone,
             autoSyncEnabled: dto.autoSyncEnabled ?? true,
+            autoApproveEnabled: dto.autoApproveEnabled ?? false,
             lastSyncStatus: BrokerConnectionStatus.OK,
           },
         });
@@ -190,6 +191,9 @@ export class BrokerConnectionService {
         reportTimezone,
         ...(dto.autoSyncEnabled !== undefined
           ? { autoSyncEnabled: dto.autoSyncEnabled }
+          : {}),
+        ...(dto.autoApproveEnabled !== undefined
+          ? { autoApproveEnabled: dto.autoApproveEnabled }
           : {}),
         ...(credentialsChanged
           ? {
@@ -261,6 +265,7 @@ export class BrokerConnectionService {
             providerConfig: providerConfig as unknown as Prisma.InputJsonValue,
             reportTimezone,
             autoSyncEnabled: dto.autoSyncEnabled ?? true,
+            autoApproveEnabled: dto.autoApproveEnabled ?? false,
             lastSyncStatus: BrokerConnectionStatus.OK,
           },
         });
@@ -333,6 +338,9 @@ export class BrokerConnectionService {
         reportTimezone,
         ...(dto.autoSyncEnabled !== undefined
           ? { autoSyncEnabled: dto.autoSyncEnabled }
+          : {}),
+        ...(dto.autoApproveEnabled !== undefined
+          ? { autoApproveEnabled: dto.autoApproveEnabled }
           : {}),
         ...(credentialsChanged || accountsChanged
           ? {

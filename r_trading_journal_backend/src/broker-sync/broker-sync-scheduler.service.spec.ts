@@ -12,6 +12,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { BrokerSyncError, IbkrFlexError } from './broker-sync.constants';
 import { BrokerCredentialCipher } from './crypto/broker-credential.cipher';
 import { BrokerConnectionService } from './broker-connection.service';
+import { BrokerApproveService } from './broker-approve.service';
 import { BrokerItemResolverService } from './broker-item-resolver.service';
 import { IbkrFlexApiError, IbkrFlexClient } from './ibkr/ibkr-flex.client';
 import { IbkrSyncAdapter } from './ibkr/ibkr-sync.adapter';
@@ -36,6 +37,7 @@ const makeConnection = (
   providerConfig: null,
   reportTimezone: 'America/New_York',
   autoSyncEnabled: true,
+  autoApproveEnabled: false,
   lastSyncedAt: null,
   lastSyncCursorDate: new Date('2026-12-20T00:00:00.000Z'),
   lastSyncStatus: BrokerConnectionStatus.OK,
@@ -128,6 +130,7 @@ function makeSyncServiceHarness() {
     encryptedToken: 'enc-1',
     flexQueryId: '10001',
     providerConfig: null,
+    autoApproveEnabled: false,
     lastSyncStatus: BrokerConnectionStatus.OK,
   });
   const connUpdate = jest.fn();
@@ -178,11 +181,18 @@ function makeSyncServiceHarness() {
   const createForUser = jest.fn().mockResolvedValue(undefined);
   const notifications = { createForUser } as unknown as NotificationsService;
 
+  const approveService = {
+    autoApproveSyncRunItems: jest
+      .fn()
+      .mockResolvedValue({ approvedCount: 0, createdPositionCount: 0 }),
+  } as unknown as BrokerApproveService;
+
   return {
     service: new BrokerSyncService(
       prisma,
       {} as BrokerConnectionService,
       itemResolver,
+      approveService,
       notifications,
       ibkrAdapter,
       futuAdapter,

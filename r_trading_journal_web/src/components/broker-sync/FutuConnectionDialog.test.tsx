@@ -44,6 +44,7 @@ const disconnectedFutu: BrokerConnection = {
   flexQueryId: null,
   reportTimezone: 'Asia/Hong_Kong',
   autoSyncEnabled: false,
+  autoApproveEnabled: false,
   lastSyncedAt: null,
   lastSyncCursorDate: null,
   lastSyncStatus: null,
@@ -60,6 +61,7 @@ const connectedFutu: BrokerConnection = {
   flexQueryId: null,
   reportTimezone: 'Asia/Hong_Kong',
   autoSyncEnabled: true,
+  autoApproveEnabled: false,
   lastSyncedAt: null,
   lastSyncCursorDate: null,
   lastSyncStatus: 'OK',
@@ -161,6 +163,7 @@ describe('FutuConnectionDialog', () => {
       defaultCashLogCurrency: 'HKD',
       reportTimezone: 'Asia/Hong_Kong',
       autoSyncEnabled: true,
+      autoApproveEnabled: false,
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });

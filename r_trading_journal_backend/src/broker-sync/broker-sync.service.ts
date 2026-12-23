@@ -35,6 +35,7 @@ import {
 } from './broker-sync.constants';
 import type { BrokerSyncAdapter } from './broker-sync-adapter.interface';
 import { BrokerConnectionService } from './broker-connection.service';
+import { BrokerApproveService } from './broker-approve.service';
 import {
   BrokerItemResolverService,
   type ResolvedCryptoIdentity,
@@ -368,6 +369,7 @@ export class BrokerSyncService {
     private readonly prisma: PrismaService,
     private readonly connectionService: BrokerConnectionService,
     private readonly itemResolver: BrokerItemResolverService,
+    private readonly approveService: BrokerApproveService,
     private readonly notifications: NotificationsService,
     ibkrAdapter: IbkrSyncAdapter,
     futuAdapter: FutuSyncAdapter,
@@ -583,6 +585,38 @@ export class BrokerSyncService {
         contiguousWithCursor &&
         (existingCursor === null || toDate > existingCursor);
       const nextCursor = shouldAdvanceCursor ? toDate : existingCursor;
+
+      let autoApprovedCount = 0;
+      if (stagedCount > 0) {
+        const preApproveConn = await this.prisma.brokerConnection.findUnique({
+          where: { id: connection.id },
+          select: {
+            encryptedToken: true,
+            flexQueryId: true,
+            providerConfig: true,
+            autoApproveEnabled: true,
+          },
+        });
+        if (
+          connectionSnapshotMatches(preApproveConn, connection) &&
+          preApproveConn?.autoApproveEnabled === true
+        ) {
+          try {
+            const approved = await this.approveService.autoApproveSyncRunItems(
+              userId,
+              runId,
+            );
+            autoApprovedCount = approved.approvedCount;
+          } catch (error) {
+            this.logger.error(
+              `Auto-approve failed for ${connection.provider} sync run ${runId}; items left pending: ` +
+                `${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
+        }
+      }
+
+      const remainingStagedCount = Math.max(0, stagedCount - autoApprovedCount);
       const finishedAt = new Date();
 
       const completedRun = await this.prisma.$transaction(async (tx) => {
@@ -590,7 +624,8 @@ export class BrokerSyncService {
           where: { id: runId },
           data: {
             status: BrokerSyncRunStatus.COMPLETED,
-            stagedCount,
+            stagedCount: remainingStagedCount,
+            autoApprovedCount,
             duplicateCount,
             unsupportedCount,
             unsupportedBreakdown:
@@ -623,12 +658,13 @@ export class BrokerSyncService {
         return updatedRun;
       });
 
-      if (stagedCount > 0) {
+      if (remainingStagedCount > 0 || autoApprovedCount > 0) {
         await this.sendNotification(userId, (locale) =>
           renderBrokerSyncNewItemsNotification(
             locale,
-            stagedCount,
+            remainingStagedCount,
             connection.provider,
+            autoApprovedCount,
           ),
         );
       }

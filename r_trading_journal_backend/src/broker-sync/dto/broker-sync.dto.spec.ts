@@ -1,6 +1,9 @@
 import { ValidationPipe } from '@nestjs/common';
 import { VALIDATION_PIPE_OPTIONS } from '../../common/validation-pipe.options';
-import { UpsertIbkrConnectionDto } from './broker-connection.dto';
+import {
+  UpsertFutuConnectionDto,
+  UpsertIbkrConnectionDto,
+} from './broker-connection.dto';
 import {
   ListBrokerPendingItemsQueryDto,
   UpdateBrokerPendingItemDto,
@@ -57,9 +60,29 @@ describe('broker-sync DTOs under global VALIDATION_PIPE_OPTIONS', () => {
     const valid = await transformBody(UpsertIbkrConnectionDto, {
       flexQueryId: '12345',
       autoSyncEnabled: false,
+      autoApproveEnabled: true,
       reportTimezone: 'US/Eastern',
     });
     expect(valid.autoSyncEnabled).toBe(false);
+    expect(valid.autoApproveEnabled).toBe(true);
+
+    await expect(
+      transformBody(UpsertIbkrConnectionDto, {
+        flexQueryId: '12345',
+        autoApproveEnabled: 'false',
+      }),
+    ).rejects.toThrow();
+
+    await expect(
+      transformBody(UpsertFutuConnectionDto, {
+        autoApproveEnabled: 'false',
+      }),
+    ).rejects.toThrow();
+
+    const validFutu = await transformBody(UpsertFutuConnectionDto, {
+      autoApproveEnabled: false,
+    });
+    expect(validFutu.autoApproveEnabled).toBe(false);
   });
 
   it('rejects array draft payloads and non-UUID tags', async () => {

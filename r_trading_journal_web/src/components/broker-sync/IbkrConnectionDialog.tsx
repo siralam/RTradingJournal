@@ -70,6 +70,9 @@ function IbkrConnectionDialogBody({
   const [autoSyncEnabled, setAutoSyncEnabled] = useState(() =>
     connection?.connected ? connection.autoSyncEnabled : true,
   );
+  const [autoApproveEnabled, setAutoApproveEnabled] = useState(() =>
+    connection?.connected ? connection.autoApproveEnabled : false,
+  );
   const [checklistOpen, setChecklistOpen] = useState(
     () => !connection?.connected,
   );
@@ -164,6 +167,7 @@ function IbkrConnectionDialogBody({
         flexQueryId: trimmedQueryId,
         reportTimezone,
         autoSyncEnabled,
+        autoApproveEnabled,
       });
       setToken('');
       setShowToken(false);
@@ -337,6 +341,26 @@ function IbkrConnectionDialogBody({
           id="ibkr-auto-sync"
           checked={autoSyncEnabled}
           onCheckedChange={setAutoSyncEnabled}
+          disabled={busy}
+        />
+      </div>
+
+      <div className="flex items-start justify-between gap-4 rounded-lg border border-border p-3">
+        <div className="space-y-0.5">
+          <label
+            htmlFor="ibkr-auto-approve"
+            className="text-sm font-medium text-fg cursor-pointer"
+          >
+            {t('brokerSync.connectionDialog.autoApproveLabel')}
+          </label>
+          <p className="text-xs text-fg-muted">
+            {t('brokerSync.connectionDialog.autoApproveDesc')}
+          </p>
+        </div>
+        <Switch
+          id="ibkr-auto-approve"
+          checked={autoApproveEnabled}
+          onCheckedChange={setAutoApproveEnabled}
           disabled={busy}
         />
       </div>

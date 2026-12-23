@@ -100,6 +100,7 @@ describe('Broker sync & approve (real database)', () => {
     prisma,
     {} as BrokerConnectionService,
     resolver,
+    approveService,
     noopNotifications,
     new IbkrSyncAdapter(ibkrClientStub),
     new FutuSyncAdapter(futuClientStub),
@@ -823,5 +824,92 @@ describe('Broker sync & approve (real database)', () => {
       account.userId,
     );
     expect(afterDelete.connected).toBe(false);
+  });
+
+  it('auto-approves valid items on sync when autoApproveEnabled is true while leaving invalid items pending', async () => {
+    const account = await seedTestAccount(prisma, { baseCurrency: 'USD' });
+    createdUserIds.push(account.userId);
+    const connection = await prisma.brokerConnection.create({
+      data: {
+        userId: account.userId,
+        portfolioId: account.portfolioId,
+        provider: BrokerProvider.IBKR,
+        encryptedToken: 'v1:test:cipher',
+        tokenLast4: '0000',
+        flexQueryId: '12345',
+        reportTimezone: 'America/New_York',
+        autoSyncEnabled: true,
+        autoApproveEnabled: true,
+        lastSyncStatus: BrokerConnectionStatus.OK,
+      },
+    });
+
+    (ibkrClientStub.fetchActivityXmlForRange as jest.Mock).mockResolvedValue([
+      `
+<FlexQueryResponse>
+  <FlexStatements>
+    <FlexStatement accountId="U0000000" fromDate="20261201" toDate="20261220">
+      <Trades>
+        <Trade accountId="U0000000" assetCategory="STK" symbol="AAPL" listingExchange="NASDAQ"
+          currency="USD" buySell="BUY" quantity="2" tradePrice="190" ibCommission="-1"
+          ibCommissionCurrency="USD" ibOrderID="AUTO1" dateTime="20261215;093000"
+          levelOfDetail="EXECUTION" />
+      </Trades>
+      <CashTransactions>
+        <CashTransaction accountId="U0000000" currency="USD" amount="15"
+          type="Dividends" symbol="AAPL" dateTime="20261216" transactionID="AUTODIV1"
+          levelOfDetail="DETAIL" />
+        <CashTransaction accountId="U0000000" currency="USD" amount="25"
+          type="Dividends" symbol="ZZZBAD" dateTime="20261216" transactionID="AUTOBAD1"
+          levelOfDetail="DETAIL" />
+      </CashTransactions>
+    </FlexStatement>
+  </FlexStatements>
+</FlexQueryResponse>`,
+    ]);
+
+    const run = await syncService.createRunningRun(
+      account.userId,
+      connection.id,
+      BrokerSyncTrigger.MANUAL,
+      '2026-12-01',
+      '2026-12-20',
+    );
+    const finished = await syncService.executeSyncRun(
+      account.userId,
+      run.id,
+      connection,
+      'secret',
+      '2026-12-01',
+      '2026-12-20',
+      new Date('2026-12-22T00:00:00.000Z'),
+    );
+
+    expect(finished.status).toBe(BrokerSyncRunStatus.COMPLETED);
+    expect(finished.autoApprovedCount).toBe(2);
+    expect(finished.stagedCount).toBe(1);
+
+    const pos = await prisma.position.findFirstOrThrow({
+      where: { portfolioId: account.portfolioId, deletedAt: null },
+    });
+    expect(pos.ticker).toBe('AAPL');
+    expect(pos.currentQuantity.toFixed()).toBe('2');
+
+    const txns = await prisma.transaction.findMany({
+      where: { portfolioId: account.portfolioId, deletedAt: null },
+      orderBy: { date: 'asc' },
+    });
+    expect(txns).toHaveLength(2);
+    expect(txns.map((t) => t.type)).toEqual(['BUY', 'DIVIDEND']);
+
+    const remainingPending = await prisma.brokerPendingItem.findMany({
+      where: {
+        userId: account.userId,
+        syncRunId: run.id,
+        status: BrokerPendingItemStatus.PENDING,
+      },
+    });
+    expect(remainingPending).toHaveLength(1);
+    expect(remainingPending[0].externalId).toContain('AUTOBAD1');
   });
 });

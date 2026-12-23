@@ -81,7 +81,7 @@ function Brand() {
     <Link
       to="/"
       aria-label={name || 'Home'}
-      className="flex items-center gap-2 hover:opacity-80 transition-opacity"
+      className="flex items-center gap-2 shrink-0 hover:opacity-80 transition-opacity"
     >
       <BrandMark />
       <span className="font-bold text-base tracking-tight text-fg whitespace-nowrap">
@@ -96,14 +96,14 @@ function Brand() {
 function DesktopTabs() {
   const { t } = useTranslation();
   return (
-    <nav className="flex items-center" role="tablist">
+    <nav className="flex items-center -ml-2.5 xl:ml-0" role="tablist">
       {TABS.map(({ to, end, labelKey, icon: Icon }) => (
         <NavLink
           key={to}
           to={to}
           end={end}
           className={({ isActive }) =>
-            `relative inline-flex items-center gap-1.5 px-3 py-4 text-sm transition-colors ${
+            `relative inline-flex items-center gap-1.5 px-2.5 py-2.5 xl:py-4 text-sm whitespace-nowrap shrink-0 transition-colors ${
               isActive
                 ? 'font-semibold text-fg'
                 : 'font-medium text-fg-muted hover:text-fg'
@@ -112,15 +112,15 @@ function DesktopTabs() {
         >
           {({ isActive }) => (
             <>
-              {/* Six tabs with icons need about 1300px of bar. Below that
-                  the icons go first, so the labels keep to one line on a
-                  1280px laptop. */}
-              <Icon className="hidden min-[1340px]:block w-[15px] h-[15px]" />
+              {/* Icons show on the spacious second row (1024-1279px) and on
+                  wide single-row viewports (>=1420px), staying hidden at
+                  768-1023px and 1280-1419px so all six labels fit comfortably. */}
+              <Icon className="hidden lg:block xl:hidden min-[1420px]:block w-[15px] h-[15px] shrink-0" />
               <span>{t(labelKey)}</span>
               {isActive && (
                 <span
                   aria-hidden="true"
-                  className="absolute left-3 right-3 -bottom-px h-0.5 bg-primary rounded-full"
+                  className="absolute left-2.5 right-2.5 bottom-0 h-0.5 bg-primary rounded-full"
                 />
               )}
             </>
@@ -224,7 +224,7 @@ function NewMenu({ onShowImport }: NewMenuProps) {
       <button
         type="button"
         onClick={() => navigate(primary.path)}
-        className="inline-flex items-center gap-1.5 h-9 pl-3 pr-3 rounded-l-lg bg-primary-fill text-primary-fg text-sm font-semibold hover:bg-primary-fill-hover transition-colors"
+        className="inline-flex items-center gap-1.5 h-9 pl-3 pr-3 rounded-l-lg bg-primary-fill text-primary-fg text-sm font-semibold whitespace-nowrap hover:bg-primary-fill-hover transition-colors"
       >
         <Plus className="w-4 h-4" />
         <span>{t(primary.labelKey)}</span>
@@ -703,9 +703,9 @@ export function AppHeader({
 
   return (
     <header className="sticky top-0 z-40 bg-surface border-b border-border">
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between h-14 md:h-16 gap-3">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
         {/* Mobile: brand + hamburger */}
-        <div className="flex md:hidden items-center justify-between w-full">
+        <div className="flex md:hidden items-center justify-between h-14 gap-3">
           <Brand />
           <div className="flex items-center gap-2">
             <MaskToggle />
@@ -733,17 +733,23 @@ export function AppHeader({
           />
         </div>
 
-        {/* Desktop */}
-        <div className="hidden md:flex items-center gap-6 min-w-0">
-          <Brand />
-          <DesktopTabs />
-        </div>
-        <div className="hidden md:flex items-center gap-2">
-          <NewMenu onShowImport={onShowImport} />
-          <MaskToggle />
-          <ToolsButton />
-          <NotificationBell />
-          <MemberMenu onLogout={onLogout} />
+        {/* Desktop (>= md):
+            - md..xl (768-1279px): two-row header so tabs never overlap actions.
+            - xl+ (>= 1280px): single 64px row. */}
+        <div className="hidden md:flex md:flex-wrap xl:flex-nowrap items-center justify-between gap-x-4 xl:h-16">
+          <div className="order-1 flex items-center h-14 xl:h-16 shrink-0">
+            <Brand />
+          </div>
+          <div className="order-3 xl:order-2 w-full xl:w-auto xl:flex-1 min-w-0 border-t border-border/60 xl:border-t-0 -mx-4 px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 xl:mx-0 xl:px-0 overflow-x-auto">
+            <DesktopTabs />
+          </div>
+          <div className="order-2 xl:order-3 flex items-center gap-2 h-14 xl:h-16 shrink-0">
+            <NewMenu onShowImport={onShowImport} />
+            <MaskToggle />
+            <ToolsButton />
+            <NotificationBell />
+            <MemberMenu onLogout={onLogout} />
+          </div>
         </div>
       </div>
     </header>

@@ -120,6 +120,7 @@ export function mapConnectionToDto(
           ? FUTU_DEFAULT_REPORT_TIMEZONE
           : IBKR_DEFAULT_REPORT_TIMEZONE,
       autoSyncEnabled: false,
+      autoApproveEnabled: false,
       lastSyncedAt: null,
       lastSyncCursorDate: null,
       lastSyncStatus: null,
@@ -136,6 +137,7 @@ export function mapConnectionToDto(
     flexQueryId: conn.flexQueryId,
     reportTimezone: conn.reportTimezone,
     autoSyncEnabled: conn.autoSyncEnabled,
+    autoApproveEnabled: conn.autoApproveEnabled,
     lastSyncedAt: conn.lastSyncedAt ? conn.lastSyncedAt.toISOString() : null,
     lastSyncCursorDate: conn.lastSyncCursorDate
       ? isoDay(conn.lastSyncCursorDate)
@@ -174,6 +176,7 @@ export function mapSyncRunToDto(
     toDate: isoDay(run.toDate),
     status: run.status,
     stagedCount: run.stagedCount,
+    autoApprovedCount: run.autoApprovedCount,
     duplicateCount: run.duplicateCount,
     unsupportedCount: run.unsupportedCount,
     unsupportedBreakdown: breakdown,

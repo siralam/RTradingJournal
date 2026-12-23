@@ -90,7 +90,7 @@ export function registerBrokerSyncTools(
     {
       title: 'List broker sync runs',
       description:
-        'Returns server-paginated IBKR Flex and Futu (HK) sync runs (newest first), including `provider`, status, staged/duplicate/unsupported counts, unsupported breakdown, and error codes. Requires the `broker:sync` token scope.',
+        'Returns server-paginated IBKR Flex and Futu (HK) sync runs (newest first), including `provider`, status, `autoApprovedCount`, staged/duplicate/unsupported counts, unsupported breakdown, and error codes. Requires the `broker:sync` token scope.',
       inputSchema: {
         provider: z
           .enum(BROKER_PROVIDERS)

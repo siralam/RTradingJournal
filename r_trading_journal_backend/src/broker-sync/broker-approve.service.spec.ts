@@ -507,4 +507,169 @@ describe('BrokerApproveService', () => {
       syncTimeoutMs: expect.any(Number) as number,
     });
   });
+
+  it('rejects manual approval when CURRENCY_UNCONFIRMED is present in stored validationErrors', async () => {
+    const h = makeService();
+    const item = makePendingTrade(
+      'cl-unconfirmed',
+      'futu:cashlog:1',
+      '2026-12-15T12:00:00.000Z',
+      {
+        recordKind: BrokerPendingRecordKind.CASHFLOW,
+        validationErrors: [BrokerValidationError.CURRENCY_UNCONFIRMED],
+        draftPayload: {
+          recordKind: 'CASHFLOW',
+          date: '2026-12-15T12:00:00.000Z',
+          type: 'DEPOSIT',
+          amount: '100',
+          currency: 'HKD',
+          symbol: null,
+          description: null,
+          remarks: null,
+        },
+        targetMode: null,
+        newPositionGroupKey: null,
+      },
+    );
+    (h.prisma.brokerPendingItem.findMany as jest.Mock).mockResolvedValue([
+      item,
+    ]);
+    h.resolveAndValidateDraft.mockResolvedValue({
+      draft: item.draftPayload,
+      validationErrors: [],
+      targetMode: null,
+      targetPositionId: null,
+      newPositionGroupKey: null,
+      resolvedStock: null,
+      resolvedCrypto: null,
+    });
+
+    await expect(
+      h.service.approvePendingItems('u1', ['cl-unconfirmed']),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(h.prismaTx).not.toHaveBeenCalled();
+  });
+
+  it('autoApproveSyncRunItems approves clean trades, skips CURRENCY_UNCONFIRMED, and auto-matches same-run dividends in pass 2', async () => {
+    const h = makeService();
+    const buyItem = makePendingTrade(
+      'buy-1',
+      'ibkr:1',
+      '2026-12-10T14:30:00.000Z',
+    );
+    const unconfirmedCashflow = makePendingTrade(
+      'cf-1',
+      'futu:cashlog:1',
+      '2026-12-11T12:00:00.000Z',
+      {
+        recordKind: BrokerPendingRecordKind.CASHFLOW,
+        validationErrors: [BrokerValidationError.CURRENCY_UNCONFIRMED],
+        draftPayload: {
+          recordKind: 'CASHFLOW',
+          date: '2026-12-11T12:00:00.000Z',
+          type: 'DEPOSIT',
+          amount: '500',
+          currency: 'HKD',
+          symbol: null,
+          description: null,
+          remarks: null,
+        },
+        targetMode: null,
+        newPositionGroupKey: null,
+      },
+    );
+    const deferredDividend = makePendingTrade(
+      'div-1',
+      'ibkr:div:1',
+      '2026-12-15T12:00:00.000Z',
+      {
+        recordKind: BrokerPendingRecordKind.DIVIDEND,
+        validationErrors: [BrokerValidationError.TARGET_POSITION_REQUIRED],
+        draftPayload: {
+          recordKind: 'DIVIDEND',
+          date: '2026-12-15T12:00:00.000Z',
+          symbol: 'AAPL',
+          description: 'Cash Div',
+          amount: '10',
+          currency: 'USD',
+          remarks: null,
+        },
+        targetMode: null,
+        targetPositionId: null,
+        newPositionGroupKey: null,
+      },
+    );
+
+    (h.prisma.brokerPendingItem.findMany as jest.Mock).mockResolvedValue([
+      buyItem,
+      unconfirmedCashflow,
+      deferredDividend,
+    ]);
+    h.resolveAndValidateDraft
+      .mockResolvedValueOnce({
+        draft: buyItem.draftPayload,
+        validationErrors: [],
+        targetMode: BrokerTargetMode.CREATE_NEW,
+        targetPositionId: null,
+        newPositionGroupKey: 'new:AAPL:USD',
+        resolvedStock: {
+          canonicalSymbol: 'AAPL',
+          exchangeId: 'ex-us',
+          exchangeName: 'NASDAQ',
+        },
+        resolvedCrypto: null,
+      })
+      .mockResolvedValueOnce({
+        draft: deferredDividend.draftPayload,
+        validationErrors: [],
+        targetMode: BrokerTargetMode.EXISTING_POSITION,
+        targetPositionId: 'pos-aapl',
+        newPositionGroupKey: null,
+        resolvedStock: null,
+        resolvedCrypto: null,
+      });
+
+    h.tx.brokerPendingItem.updateMany.mockResolvedValue({ count: 1 });
+    h.tx.position.create.mockResolvedValue({
+      id: 'pos-aapl',
+      ticker: 'AAPL',
+      canonicalSymbol: 'AAPL',
+      exchangeId: 'ex-us',
+      currency: 'USD',
+      assetType: AssetType.STOCK,
+    });
+    h.tx.position.findFirst.mockResolvedValue({
+      id: 'pos-aapl',
+      ticker: 'AAPL',
+      currency: 'USD',
+      assetType: AssetType.STOCK,
+    });
+    h.tx.position.findUniqueOrThrow.mockResolvedValue({
+      id: 'pos-aapl',
+      ticker: 'AAPL',
+      assetType: AssetType.STOCK,
+      canonicalSymbol: 'AAPL',
+    });
+    h.tx.transaction.create
+      .mockResolvedValueOnce({ id: 'txn-buy' })
+      .mockResolvedValueOnce({ id: 'txn-div' });
+    h.tx.transaction.findMany.mockResolvedValue([]);
+
+    const res = await h.service.autoApproveSyncRunItems('u1', 'run-1');
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(res).toEqual({ approvedCount: 2, createdPositionCount: 1 });
+    expect(h.tx.brokerPendingItem.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'div-1' },
+        data: expect.objectContaining({
+          committedEntityType: 'TRANSACTION',
+          committedEntityId: 'txn-div',
+          targetMode: BrokerTargetMode.EXISTING_POSITION,
+          targetPositionId: 'pos-aapl',
+          validationErrors: [],
+        }) as unknown,
+      }),
+    );
+  });
 });

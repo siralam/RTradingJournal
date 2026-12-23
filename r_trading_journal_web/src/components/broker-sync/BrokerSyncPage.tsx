@@ -38,6 +38,8 @@ import {
   useTags,
   useTriggerFutuSync,
   useTriggerIbkrSync,
+  useUpsertFutuConnection,
+  useUpsertIbkrConnection,
   useUserTimezone,
 } from '../../hooks';
 import { formatDateTime } from '../../utils/datetime';
@@ -55,6 +57,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../ds-primitives/select';
+import { Switch } from '../ds-primitives/switch';
 import {
   Tabs,
   TabsContent,
@@ -168,18 +171,22 @@ function ConnectedBrokerCard({
   notConfigured,
   isTriggering,
   isRunning,
+  isUpdatingAutoApprove,
   onSyncNow,
   onOpenBulkSync,
   onOpenSettings,
+  onToggleAutoApprove,
 }: {
   connection: BrokerConnection;
   userTimezone: string;
   notConfigured: boolean;
   isTriggering: boolean;
   isRunning: boolean;
+  isUpdatingAutoApprove: boolean;
   onSyncNow: () => void;
   onOpenBulkSync: () => void;
   onOpenSettings: () => void;
+  onToggleAutoApprove: (enabled: boolean) => void;
 }) {
   const { t } = useTranslation();
   const provider = connection.provider;
@@ -326,6 +333,26 @@ function ConnectedBrokerCard({
           </span>
         )}
       </div>
+
+      <div className="border-t border-border/70 pt-3 flex items-start justify-between gap-4">
+        <div className="space-y-0.5 min-w-0">
+          <label
+            htmlFor={`broker-auto-approve-${provider}`}
+            className="text-xs font-medium text-fg cursor-pointer"
+          >
+            {t('brokerSync.status.autoApproveLabel')}
+          </label>
+          <p className="text-xs text-fg-muted">
+            {t('brokerSync.status.autoApproveDesc')}
+          </p>
+        </div>
+        <Switch
+          id={`broker-auto-approve-${provider}`}
+          checked={connection.autoApproveEnabled}
+          onCheckedChange={onToggleAutoApprove}
+          disabled={notConfigured || isUpdatingAutoApprove}
+        />
+      </div>
     </Card>
   );
 }
@@ -356,6 +383,8 @@ export function BrokerSyncPage() {
   const [editingItem, setEditingItem] = useState<BrokerPendingItem | null>(
     null,
   );
+  const [togglingAutoApproveProvider, setTogglingAutoApproveProvider] =
+    useState<BrokerProvider | null>(null);
 
   const connectionsQuery = useBrokerConnections(true);
   const notConfigured = isBrokerSyncNotConfiguredError(connectionsQuery.error);
@@ -452,6 +481,27 @@ export function BrokerSyncPage() {
       void queryClient.invalidateQueries({
         queryKey: queryKeys.notifications.all,
       });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.positions.all,
+      });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.transactions.all,
+      });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.cashflows.all,
+      });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.fxConversions.all,
+      });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.batchPrices.all,
+      });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.portfolio.metrics,
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ['portfolio', 'navHistory'],
+      });
     }
     wasRunningRef.current = anyRunning;
   }, [anyRunning, queryClient]);
@@ -495,6 +545,8 @@ export function BrokerSyncPage() {
 
   const triggerIbkrSyncMutation = useTriggerIbkrSync();
   const triggerFutuSyncMutation = useTriggerFutuSync();
+  const upsertIbkrConnectionMutation = useUpsertIbkrConnection();
+  const upsertFutuConnectionMutation = useUpsertFutuConnection();
   const approveMutation = useApproveBrokerPendingItems();
   const dismissMutation = useDismissBrokerPendingItems();
   const restoreMutation = useRestoreBrokerPendingItem();
@@ -609,6 +661,41 @@ export function BrokerSyncPage() {
     }
   };
 
+  const handleToggleAutoApprove = async (
+    conn: BrokerConnection,
+    enabled: boolean,
+  ) => {
+    setTogglingAutoApproveProvider(conn.provider);
+    try {
+      if (conn.provider === 'FUTU') {
+        await upsertFutuConnectionMutation.mutateAsync({
+          reportTimezone: conn.reportTimezone,
+          autoSyncEnabled: conn.autoSyncEnabled,
+          autoApproveEnabled: enabled,
+        });
+      } else {
+        await upsertIbkrConnectionMutation.mutateAsync({
+          flexQueryId: conn.flexQueryId ?? '',
+          reportTimezone: conn.reportTimezone,
+          autoSyncEnabled: conn.autoSyncEnabled,
+          autoApproveEnabled: enabled,
+        });
+      }
+      dialog.success(
+        t(
+          enabled
+            ? 'brokerSync.status.autoApproveEnabledToast'
+            : 'brokerSync.status.autoApproveDisabledToast',
+          { broker: t(brokerNameKey(conn.provider)) },
+        ),
+      );
+    } catch (err) {
+      dialog.error(resolveBrokerSyncErrorMessage(err, t, conn.provider));
+    } finally {
+      setTogglingAutoApproveProvider(null);
+    }
+  };
+
   const handleApproveIds = async (ids: string[]) => {
     if (ids.length === 0) return;
     try {
@@ -693,8 +780,8 @@ export function BrokerSyncPage() {
         bulkBarVisible ? 'space-y-5 pb-36 md:pb-24' : 'space-y-5 pb-10 md:pb-6'
       }
     >
-      <div>
-        <h1 className="m-0 text-[19px] font-bold leading-tight tracking-tight text-fg md:text-[22px]">
+      <div className="md:sr-only">
+        <h1 className="m-0 text-[19px] font-bold leading-tight tracking-tight text-fg">
           {t('brokerSync.title')}
         </h1>
         <p className="mt-1 text-[13px] text-fg-muted">
@@ -817,22 +904,22 @@ export function BrokerSyncPage() {
                 />
               ))}
 
-              <div className="rounded-xl border border-dashed border-border bg-surface-sunken/30 p-4 flex flex-col justify-between gap-4">
-                <div className="space-y-3">
-                  <div className="flex items-center gap-3">
-                    <span className="w-12 h-12 rounded-xl bg-surface-sunken border border-border/60 inline-flex items-center justify-center shrink-0 text-fg-muted">
-                      <Plus className="w-5 h-5" aria-hidden />
+              <div className="rounded-xl border border-dashed border-border bg-surface-sunken/30 px-3 py-2 sm:p-4 flex sm:flex-col sm:justify-between gap-2.5 sm:gap-4">
+                <div className="flex items-center gap-2.5 sm:block sm:space-y-3 min-w-0">
+                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                    <span className="w-6 h-6 rounded-md sm:w-12 sm:h-12 sm:rounded-xl bg-surface-sunken border border-border/60 inline-flex items-center justify-center shrink-0 text-fg-muted">
+                      <Plus className="w-3.5 h-3.5 sm:w-5 sm:h-5" aria-hidden />
                     </span>
-                    <div>
-                      <div className="text-sm font-semibold text-fg">
+                    <div className="flex flex-wrap items-baseline gap-x-2 sm:block min-w-0">
+                      <div className="text-xs sm:text-sm font-semibold text-fg">
                         {t('brokerSync.brokers.moreTitle')}
                       </div>
-                      <div className="text-xs text-fg-muted">
+                      <div className="text-[11px] sm:text-xs text-fg-muted">
                         {t('brokerSync.brokers.comingSoon')}
                       </div>
                     </div>
                   </div>
-                  <p className="text-xs text-fg-muted leading-relaxed">
+                  <p className="hidden sm:block text-xs text-fg-muted leading-relaxed">
                     {t('brokerSync.brokers.moreDesc')}
                   </p>
                 </div>
@@ -859,9 +946,15 @@ export function BrokerSyncPage() {
                     : triggerIbkrSyncMutation.isPending
                 }
                 isRunning={runningByProvider[conn.provider] !== null}
+                isUpdatingAutoApprove={
+                  togglingAutoApproveProvider === conn.provider
+                }
                 onSyncNow={() => void handleSyncNow(conn.provider)}
                 onOpenBulkSync={() => openBulkSyncDialog(conn.provider)}
                 onOpenSettings={() => openConnectionDialog(conn.provider)}
+                onToggleAutoApprove={(enabled) =>
+                  void handleToggleAutoApprove(conn, enabled)
+                }
               />
             ))}
           </section>
@@ -887,15 +980,15 @@ export function BrokerSyncPage() {
                     onClick={() => openConnectionDialog(provider)}
                   />
                 ))}
-                <div className="rounded-xl border border-dashed border-border bg-surface-sunken/30 p-4 flex items-center gap-3">
-                  <span className="w-10 h-10 rounded-xl bg-surface-sunken border border-border/60 inline-flex items-center justify-center shrink-0 text-fg-muted">
-                    <Plus className="w-4 h-4" aria-hidden />
+                <div className="rounded-xl border border-dashed border-border bg-surface-sunken/30 px-3 py-2 sm:p-4 flex items-center gap-2.5 sm:gap-3">
+                  <span className="w-6 h-6 rounded-md sm:w-10 sm:h-10 sm:rounded-xl bg-surface-sunken border border-border/60 inline-flex items-center justify-center shrink-0 text-fg-muted">
+                    <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden />
                   </span>
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-fg">
+                  <div className="flex flex-wrap items-baseline gap-x-2 sm:block min-w-0">
+                    <div className="text-xs sm:text-sm font-semibold text-fg">
                       {t('brokerSync.brokers.moreTitle')}
                     </div>
-                    <div className="text-xs text-fg-muted">
+                    <div className="text-[11px] sm:text-xs text-fg-muted">
                       {t('brokerSync.brokers.comingSoon')}
                     </div>
                   </div>
@@ -1122,6 +1215,9 @@ export function BrokerSyncPage() {
                               <th>{t('brokerSync.runs.range')}</th>
                               <th>{t('brokerSync.runs.status')}</th>
                               <th className="text-right">
+                                {t('brokerSync.runs.autoApproved')}
+                              </th>
+                              <th className="text-right">
                                 {t('brokerSync.runs.staged')}
                               </th>
                               <th className="text-right">
@@ -1177,6 +1273,9 @@ export function BrokerSyncPage() {
                                         `brokerSync.runs.statuses.${run.status}`,
                                       )}
                                     </Pill>
+                                  </td>
+                                  <td className="text-right text-sm tabular-nums text-fg">
+                                    {run.autoApprovedCount ?? '—'}
                                   </td>
                                   <td className="text-right text-sm tabular-nums text-fg">
                                     {run.stagedCount ?? '—'}
@@ -1242,6 +1341,10 @@ export function BrokerSyncPage() {
                             {run.fromDate} → {run.toDate}
                           </div>
                           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-subtle tabular-nums">
+                            <span>
+                              {t('brokerSync.runs.autoApproved')}:{' '}
+                              {run.autoApprovedCount ?? '—'}
+                            </span>
                             <span>
                               {t('brokerSync.runs.staged')}:{' '}
                               {run.stagedCount ?? '—'}

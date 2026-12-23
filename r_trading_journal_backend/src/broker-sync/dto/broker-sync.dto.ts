@@ -302,6 +302,9 @@ export class BrokerSyncRunResponseDto {
   stagedCount: number | null;
 
   @ApiProperty({ type: Number, nullable: true })
+  autoApprovedCount: number | null;
+
+  @ApiProperty({ type: Number, nullable: true })
   duplicateCount: number | null;
 
   @ApiProperty({ type: Number, nullable: true })

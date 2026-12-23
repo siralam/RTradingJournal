@@ -20,8 +20,48 @@ export function renderBrokerSyncNewItemsNotification(
   locale: Locale,
   count: number,
   provider: BrokerProvider = BrokerProvider.IBKR,
+  autoApprovedCount = 0,
 ): BrokerSyncNotificationContent {
   const broker = brokerDisplayName(provider, locale);
+  if (autoApprovedCount > 0 && count === 0) {
+    switch (locale) {
+      case 'zh-TW':
+        return {
+          title: '券商同步已自動匯入',
+          body: `已從 ${broker} 自動匯入 ${autoApprovedCount} 筆新項目。`,
+          url: BROKER_SYNC_NOTIFICATION_URL,
+        };
+      case 'en':
+      default: {
+        const noun = autoApprovedCount === 1 ? 'new item' : 'new items';
+        return {
+          title: 'Broker sync auto-imported',
+          body: `Auto-imported ${autoApprovedCount} ${noun} from ${broker}.`,
+          url: BROKER_SYNC_NOTIFICATION_URL,
+        };
+      }
+    }
+  }
+  if (autoApprovedCount > 0 && count > 0) {
+    switch (locale) {
+      case 'zh-TW':
+        return {
+          title: '券商同步已完成',
+          body: `已從 ${broker} 自動匯入 ${autoApprovedCount} 筆項目，另有 ${count} 筆等待審核。`,
+          url: BROKER_SYNC_NOTIFICATION_URL,
+        };
+      case 'en':
+      default: {
+        const importedNoun = autoApprovedCount === 1 ? 'item' : 'items';
+        const reviewNoun = count === 1 ? 'item needs' : 'items need';
+        return {
+          title: 'Broker sync completed',
+          body: `Auto-imported ${autoApprovedCount} ${importedNoun} from ${broker}; ${count} ${reviewNoun} review.`,
+          url: BROKER_SYNC_NOTIFICATION_URL,
+        };
+      }
+    }
+  }
   switch (locale) {
     case 'zh-TW':
       return {

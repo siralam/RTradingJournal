@@ -166,6 +166,7 @@ export interface UpsertFutuConnectionInput {
   defaultCashLogCurrency?: string;
   reportTimezone?: string;
   autoSyncEnabled?: boolean;
+  autoApproveEnabled?: boolean;
 }
 
 export interface TestFutuConnectionInput {
@@ -186,6 +187,7 @@ export interface BrokerConnection {
   flexQueryId: string | null;
   reportTimezone: string;
   autoSyncEnabled: boolean;
+  autoApproveEnabled: boolean;
   lastSyncedAt: string | null;
   lastSyncCursorDate: string | null;
   lastSyncStatus: BrokerConnectionStatus | null;
@@ -200,6 +202,7 @@ export interface UpsertIbkrConnectionInput {
   flexQueryId: string;
   reportTimezone?: string;
   autoSyncEnabled?: boolean;
+  autoApproveEnabled?: boolean;
 }
 
 export interface TestIbkrConnectionInput {
@@ -225,6 +228,7 @@ export interface BrokerSyncRun {
   toDate: string;
   status: BrokerSyncRunStatus;
   stagedCount: number | null;
+  autoApprovedCount: number | null;
   duplicateCount: number | null;
   unsupportedCount: number | null;
   unsupportedBreakdown: Record<string, number> | null;

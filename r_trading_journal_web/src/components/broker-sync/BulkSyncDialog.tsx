@@ -216,11 +216,21 @@ function BulkSyncDialogBody({
               {t('brokerSync.bulkSyncDialog.completedTitle')}
             </div>
             <p className="text-xs text-fg-muted">
-              {t('brokerSync.bulkSyncDialog.completedSummary', {
-                staged: activeRun.stagedCount ?? '—',
-                duplicates: activeRun.duplicateCount ?? '—',
-                unsupported: activeRun.unsupportedCount ?? '—',
-              })}
+              {(activeRun.autoApprovedCount ?? 0) > 0
+                ? t(
+                    'brokerSync.bulkSyncDialog.completedSummaryWithAutoApproved',
+                    {
+                      autoApproved: activeRun.autoApprovedCount,
+                      staged: activeRun.stagedCount ?? '—',
+                      duplicates: activeRun.duplicateCount ?? '—',
+                      unsupported: activeRun.unsupportedCount ?? '—',
+                    },
+                  )
+                : t('brokerSync.bulkSyncDialog.completedSummary', {
+                    staged: activeRun.stagedCount ?? '—',
+                    duplicates: activeRun.duplicateCount ?? '—',
+                    unsupported: activeRun.unsupportedCount ?? '—',
+                  })}
             </p>
             {activeRun.unsupportedBreakdown &&
               Object.keys(activeRun.unsupportedBreakdown).length > 0 && (
