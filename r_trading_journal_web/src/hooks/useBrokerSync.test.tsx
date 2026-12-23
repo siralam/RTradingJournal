@@ -8,6 +8,9 @@ const mockApprove = vi.fn();
 const mockDelete = vi.fn();
 const mockUpsert = vi.fn();
 const mockTest = vi.fn();
+const mockFutuKeyPair = vi.fn();
+const mockFutuUpsert = vi.fn();
+const mockFutuTest = vi.fn();
 
 vi.mock('../utils/api', async () => {
   const actual =
@@ -18,6 +21,9 @@ vi.mock('../utils/api', async () => {
     deleteIbkrConnection: (...args: unknown[]) => mockDelete(...args),
     upsertIbkrConnection: (...args: unknown[]) => mockUpsert(...args),
     testIbkrConnection: (...args: unknown[]) => mockTest(...args),
+    generateFutuKeyPair: (...args: unknown[]) => mockFutuKeyPair(...args),
+    upsertFutuConnection: (...args: unknown[]) => mockFutuUpsert(...args),
+    testFutuConnection: (...args: unknown[]) => mockFutuTest(...args),
   };
 });
 
@@ -25,7 +31,10 @@ import {
   nextBrokerSyncPollIntervalMs,
   useApproveBrokerPendingItems,
   useDeleteIbkrConnection,
+  useGenerateFutuKeyPair,
+  useTestFutuConnection,
   useTestIbkrConnection,
+  useUpsertFutuConnection,
   useUpsertIbkrConnection,
 } from './useBrokerSync';
 
@@ -41,6 +50,9 @@ describe('useBrokerSync', () => {
     mockDelete.mockReset();
     mockUpsert.mockReset();
     mockTest.mockReset();
+    mockFutuKeyPair.mockReset();
+    mockFutuUpsert.mockReset();
+    mockFutuTest.mockReset();
   });
 
   it('polls only while a run is RUNNING', () => {
@@ -100,6 +112,39 @@ describe('useBrokerSync', () => {
     await test.current.mutateAsync({
       token: fakeToken,
       flexQueryId: '123456',
+    });
+
+    expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
+  });
+
+  it('never stores Futu private key or AppKey variables in MutationCache', async () => {
+    const queryClient = new QueryClient();
+    mockFutuKeyPair.mockResolvedValue({
+      publicKeyPem: 'PUB',
+      privateKeyPem: 'PRIV',
+    });
+    mockFutuTest.mockResolvedValue({ ok: true, accounts: [] });
+    mockFutuUpsert.mockResolvedValue({ connected: true, provider: 'FUTU' });
+
+    const { result: keypair } = renderHook(() => useGenerateFutuKeyPair(), {
+      wrapper: createWrapper(queryClient),
+    });
+    await keypair.current.mutateAsync();
+
+    const { result: test } = renderHook(() => useTestFutuConnection(), {
+      wrapper: createWrapper(queryClient),
+    });
+    await test.current.mutateAsync({
+      appKey: 'TEST_ONLY_APP_KEY',
+      privateKeyPem: 'TEST_ONLY_PRIVATE_KEY',
+    });
+
+    const { result: upsert } = renderHook(() => useUpsertFutuConnection(), {
+      wrapper: createWrapper(queryClient),
+    });
+    await upsert.current.mutateAsync({
+      appKey: 'TEST_ONLY_APP_KEY',
+      privateKeyPem: 'TEST_ONLY_PRIVATE_KEY',
     });
 
     expect(queryClient.getMutationCache().getAll()).toHaveLength(0);

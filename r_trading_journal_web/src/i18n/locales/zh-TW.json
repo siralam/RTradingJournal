@@ -1584,6 +1584,12 @@
         "name": "盈透證券（Interactive Brokers）",
         "method": "Flex Web Service",
         "supported": "支援股票、ETF、股息、出入金、費用與換匯。"
+      },
+      "addAnotherTitle": "新增其他券商",
+      "futu": {
+        "name": "富途牛牛（香港）",
+        "method": "OpenAPI（AppKey + Ed25519）",
+        "supported": "支援港股、美股、A股、ETF、富途香港加密貨幣現貨交易與資金流水。"
       }
     },
     "actions": {
@@ -1603,7 +1609,8 @@
       "testConnection": "測試連線",
       "testing": "測試中...",
       "disconnect": "解除連結",
-      "updateToken": "更新權杖"
+      "updateToken": "更新權杖",
+      "updateCredentials": "更新憑證"
     },
     "status": {
       "ok": "正常",
@@ -1618,14 +1625,19 @@
       "lastSynced": "上次同步",
       "neverSynced": "尚未同步",
       "cursorDate": "已同步至",
-      "runningBanner": "同步進行中（{{from}} 至 {{to}}）。完成後新項目會自動顯示。",
-      "tokenExpiredBanner": "您的 IBKR Flex 權杖已過期或無效。每日自動同步已暫停，請儲存新權杖並在準備好後重新開啟自動同步。",
-      "errorBanner": "上次 IBKR 同步失敗：{{reason}}",
-      "notConfiguredBanner": "此伺服器尚未設定券商同步功能。"
+      "runningBanner": "{{broker}} 同步進行中（{{from}} 至 {{to}}）。完成後新項目會自動顯示。",
+      "tokenExpiredBanner": "您的 {{broker}} Flex 權杖已過期或無效。每日自動同步已暫停，請儲存新權杖並在準備好後重新開啟自動同步。",
+      "errorBanner": "上次 {{broker}} 同步失敗：{{reason}}",
+      "notConfiguredBanner": "此伺服器尚未設定券商同步功能。",
+      "credentialsExpired": "憑證已失效",
+      "appKeyMasked": "AppKey ••••{{last4}}",
+      "accountsCount": "已選帳戶數",
+      "defaultCurrency": "預設資金流水幣別",
+      "credentialsExpiredBanner": "您的 {{broker}} AppKey 或私鑰已被拒絕。每日自動同步已暫停，請更新憑證並在準備好後重新開啟自動同步。"
     },
     "empty": {
       "pendingTitle": "待審核收件匣是空的",
-      "pendingDesc": "下次同步後，新的 IBKR 活動項目會顯示在這裡供您檢查與核准。",
+      "pendingDesc": "下次同步後，新的券商活動項目會顯示在這裡供您檢查與核准。",
       "dismissedTitle": "沒有已略過的項目",
       "dismissedDesc": "您略過的項目會保留在這裡，方便日後還原，同時避免重複匯入。",
       "runsTitle": "尚無同步紀錄",
@@ -1639,7 +1651,9 @@
     "filters": {
       "kindLabel": "依類型篩選",
       "allKinds": "全部類型",
-      "errorsOnly": "只看有問題"
+      "errorsOnly": "只看有問題",
+      "providerLabel": "依券商篩選",
+      "allProviders": "全部券商"
     },
     "kinds": {
       "TRADE": "交易",
@@ -1658,7 +1672,8 @@
       "target": "目標持倉",
       "tags": "標籤",
       "status": "狀態",
-      "actions": "操作"
+      "actions": "操作",
+      "broker": "券商"
     },
     "target": {
       "createNew": "新增持倉",
@@ -1668,14 +1683,16 @@
       "openTag": "持倉中",
       "closedTag": "已平倉",
       "unknownPosition": "持倉（{{id}}）",
-      "noCompatible": "目前沒有相容的 {{currency}} 股票持倉。"
+      "noCompatible": "目前沒有相容的 {{currency}} 股票持倉。",
+      "noCompatibleCrypto": "目前沒有相容的 {{currency}} 加密貨幣持倉。"
     },
     "item": {
       "valid": "就緒",
       "issuesCount_one": "{{count}} 個問題",
       "issuesCount_other": "{{count}} 個問題",
       "fees": "手續費",
-      "fxFee": "換匯手續費"
+      "fxFee": "換匯手續費",
+      "crypto": "加密貨幣"
     },
     "bulk": {
       "selected_one": "已選取 {{count}} 筆",
@@ -1729,15 +1746,16 @@
       "tags": "標籤",
       "remarks": "備註",
       "dateRequired": "請輸入有效的日期。",
-      "rawDataShow": "顯示 IBKR 原始資料",
-      "rawDataHide": "隱藏 IBKR 原始資料",
+      "rawDataShow": "顯示券商原始資料",
+      "rawDataHide": "隱藏券商原始資料",
       "resetHint": "欄位已還原為 IBKR 原始資料，儲存前請確認數值。",
-      "savedDraft": "已儲存草稿。"
+      "savedDraft": "已儲存草稿。",
+      "currencyUnconfirmedHint": "富途資金流水不含幣別資訊。請確認下方的幣別與現金流類型後，點擊儲存以確認。"
     },
     "bulkSyncDialog": {
       "title": "匯入指定區間",
-      "description": "將歷史 IBKR 活動資料擷取至待審核收件匣。",
-      "chunkNote": "IBKR 約保留 {{years}} 年的 Flex 資料。超過 {{chunkDays}} 天的區間會自動拆分成多次請求，可能需要一點時間。",
+      "description": "將 {{broker}} 的歷史活動紀錄拉取至待審核收件匣。",
+      "chunkNote": "{{broker}} 最多保留約 {{years}} 年的歷史資料。超過 {{chunkDays}} 天的區間會自動拆分為多次請求，可能需要約一分鐘。",
       "fromDate": "開始日期（UTC）",
       "toDate": "結束日期（UTC）",
       "submit": "開始匯入",
@@ -1745,7 +1763,7 @@
       "invalidRange": "請選擇有效日期：開始日期不可晚於結束日期，且不可為未來日期（UTC）。",
       "rangeTooLong": "開始日期不可超過 {{years}} 年前（最早：{{minFrom}}）。",
       "runningTitle": "匯入執行中",
-      "runningDesc": "正在從 IBKR 擷取 {{from}} 至 {{to}}。您可以關閉此視窗，同步進度會顯示於「同步紀錄」。",
+      "runningDesc": "正在從 {{broker}} 擷取 {{from}} 至 {{to}} 的資料。您可以關閉此視窗，進度會持續在同步紀錄中更新。",
       "completedTitle": "匯入已完成",
       "completedSummary": "新增暫存 {{staged}} · 重複 {{duplicates}} · 已跳過 {{unsupported}}",
       "failedTitle": "匯入失敗"
@@ -1793,13 +1811,15 @@
       "INVALID_FX_PAIR": "賣出幣別與買入幣別不可相同。",
       "INVALID_TAG": "有一個或多個已選取的標籤已不存在。",
       "INVALID_SIDE": "交易方向必須為 BUY 或 SELL。",
-      "INVALID_CASHFLOW_TYPE": "現金流類型無效。"
+      "INVALID_CASHFLOW_TYPE": "現金流類型無效。",
+      "INVALID_CRYPTO_SYMBOL": "找不到此加密貨幣代號，請修改代號後再試。",
+      "CURRENCY_UNCONFIRMED": "幣別待確認。請開啟編輯確認幣別與類型並儲存。"
     },
     "errors": {
       "BROKER_SYNC_NOT_CONFIGURED": "此伺服器尚未設定券商同步功能。",
-      "CONNECTION_NOT_FOUND": "尚未儲存 IBKR 連線設定。",
-      "CONNECTION_ALREADY_EXISTS": "已存在 IBKR 連線設定。",
-      "CREDENTIAL_DECRYPT_FAILED": "無法解密已儲存的憑證，請重新輸入並儲存權杖。",
+      "CONNECTION_NOT_FOUND": "尚未儲存此券商連線設定。",
+      "CONNECTION_ALREADY_EXISTS": "此券商已存在連線設定。",
+      "CREDENTIAL_DECRYPT_FAILED": "無法解密已儲存的憑證，請重新輸入並儲存。",
       "TOKEN_REQUIRED": "建立連線時必須輸入 Flex 權杖。",
       "INVALID_TIMEZONE": "請選擇有效的 IANA 時區。",
       "INVALID_DRAFT_FIELD": "此項目類型不允許編輯部分欄位。",
@@ -1807,17 +1827,70 @@
       "SYNC_INTERRUPTED": "同步因伺服器重啟而中斷，請重新執行。",
       "SYNC_FAILED": "同步發生非預期錯誤，請稍後再試。",
       "INVALID_DATE_RANGE": "日期區間無效。",
-      "DATE_RANGE_TOO_LONG": "日期區間超過 IBKR 的 5 年限制。",
+      "DATE_RANGE_TOO_LONG": "日期區間超過券商的 5 年限制。",
       "ITEM_NOT_PENDING": "此項目已不再是待審核狀態，請重新整理後再試。",
       "ITEM_VALIDATION_FAILED": "核准前請先修正所有驗證問題。",
       "TARGET_POSITION_GONE": "所選的目標持倉已不存在，或幣別不相符。",
       "TOKEN_EXPIRED": "IBKR 拒絕此 Flex 權杖（已過期或無效）。",
       "INVALID_QUERY_ID": "IBKR 拒絕此 Flex Query ID。",
-      "RATE_LIMITED": "IBKR 請求過於頻繁，請稍候一分鐘再試。",
-      "UPSTREAM_UNAVAILABLE": "盈透證券 Flex Web Service 暫時無法連線。",
+      "RATE_LIMITED": "券商請求過於頻繁，請稍候一分鐘再試。",
+      "UPSTREAM_UNAVAILABLE": "券商 API 暫時無法連線。",
       "RESPONSE_TOO_LARGE": "IBKR 回應內容超過大小上限，請縮短日期區間再試。",
       "INVALID_XML": "無法將 IBKR 的回應解析為有效的 Flex XML。",
-      "generic": "發生錯誤，請稍後再試。"
+      "generic": "發生錯誤，請稍後再試。",
+      "INSUFFICIENT_PERMISSION": "您的 AppKey 缺少唯讀交易權限（trade:read）或無法存取所選帳戶。",
+      "INVALID_PRIVATE_KEY": "私鑰 PEM 格式無效或不支援，請使用未加密的 Ed25519 或 RSA 私鑰。",
+      "NO_AUTHORIZED_ACCOUNTS": "此 AppKey 未回傳任何已授權的交易帳戶。"
+    },
+    "futuDialog": {
+      "title": "富途牛牛（香港）OpenAPI 連線",
+      "description": "使用唯讀的 AppKey 與 Ed25519 金鑰對（trade:read）進行連線。此整合絕無法下單交易。",
+      "checklistTitle": "如何設定富途 AppKey 與 Ed25519 金鑰對",
+      "checklistStep1": "點擊下方「產生 Ed25519 金鑰對」（或改為貼上您自備的私鑰 PEM）。",
+      "checklistStep2": "複製產生的公鑰。",
+      "checklistStep3Prefix": "前往富途 OpenAPI 主控台",
+      "checklistStep3Suffix": "並開啟 AppKey 管理。",
+      "checklistStep4": "選擇 Ed25519 建立 AppKey，貼上公鑰，僅授予唯讀交易權限（trade:read），並勾選您的港股／美股／加密貨幣帳戶。",
+      "checklistStep5": "將 AppKey ID 貼回下方，點擊「測試連線」驗證並勾選要同步的帳戶，最後點擊「儲存」。",
+      "keyPairTitle": "Ed25519 金鑰對",
+      "keyPairDesc": "私鑰會加密儲存於伺服器，儲存後絕不會再回傳至瀏覽器。",
+      "generateKeyPair": "產生 Ed25519 金鑰對",
+      "publicKeyLabel": "公鑰（請複製到富途主控台）",
+      "savedPublicKeyLabel": "已儲存的公鑰",
+      "copyPublicKey": "複製",
+      "copied": "已複製",
+      "copyFailed": "無法複製公鑰，請手動選取並複製。",
+      "generatedKeyReady": "已產生私鑰，儲存連線時將一併加密保存。",
+      "pasteManualKey": "貼上自備私鑰",
+      "hidePrivateKeyInput": "隱藏私鑰輸入欄",
+      "privateKeyLabel": "私鑰（PEM）",
+      "privateKeyPlaceholderNew": "-----BEGIN PRIVATE KEY-----",
+      "privateKeyPlaceholderSaved": "留空即可保留已儲存的私鑰",
+      "showPrivateKey": "顯示私鑰",
+      "hidePrivateKey": "隱藏私鑰",
+      "privateKeyRequired": "請先產生金鑰對，或貼上私鑰 PEM。",
+      "appKeyLabel": "AppKey ID",
+      "appKeyPlaceholderNew": "貼上您的富途 OpenAPI AppKey ID",
+      "appKeyPlaceholderSaved": "留空即可保留已儲存的 AppKey（••••{{last4}}）",
+      "appKeyRequired": "請輸入富途 AppKey ID。",
+      "appKeyNoWhitespace": "AppKey ID 不可包含空白字元。",
+      "appKeyMinLength": "AppKey ID 長度至少需要 {{min}} 個字元。",
+      "showAppKey": "顯示 AppKey",
+      "hideAppKey": "隱藏 AppKey",
+      "accountsTitle": "已授權帳戶",
+      "accountsDesc": "選擇同步時要包含的帳戶。",
+      "accountCrypto": "加密貨幣",
+      "accountSecurities": "證券",
+      "selectAtLeastOneAccount": "請至少選擇一個要同步的帳戶。",
+      "defaultCashLogCurrency": "預設資金流水幣別",
+      "defaultCashLogCurrencyHint": "富途資金流水不含幣別資訊。此預設值會預填於暫存項目，核准前仍須在待審核中逐筆確認幣別。",
+      "reportTimezoneHint": "富途資金流水時間預設使用 Asia/Hong_Kong。",
+      "testSuccess": "連線測試成功 — 共找到 {{count}} 個已授權帳戶。",
+      "testFailed": "連線測試失敗：{{reason}}",
+      "saveSuccess": "已儲存富途牛牛（香港）連線設定。",
+      "disconnectTitle": "確定要解除連結富途牛牛（香港）嗎？",
+      "disconnectMessage": "這會刪除已儲存的 AppKey、私鑰、同步紀錄與所有富途待審核／已略過的暫存項目。已核准匯入日誌的紀錄會保留。",
+      "disconnectSuccess": "已解除富途牛牛（香港）連線。"
     }
   }
 }

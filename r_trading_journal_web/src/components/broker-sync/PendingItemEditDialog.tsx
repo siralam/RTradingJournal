@@ -67,7 +67,7 @@ export interface PendingItemEditDialogProps {
   userTimezone: string;
   reportTimezone: string;
   tags: Tag[];
-  stockPositions: TargetPositionOption[];
+  positions: TargetPositionOption[];
   onSaved?: (item: BrokerPendingItem) => void;
   onApproved?: (itemId: string) => void;
 }
@@ -92,7 +92,7 @@ function PendingItemEditDialogBody({
   userTimezone,
   reportTimezone,
   tags,
-  stockPositions,
+  positions,
   onSaved,
   onApproved,
 }: Omit<PendingItemEditDialogProps, 'open' | 'item'> & {
@@ -129,12 +129,20 @@ function PendingItemEditDialogBody({
   const currentDateIso = useWatch({ control, name: 'dateIso' });
   const targetChoice = useWatch({ control, name: 'targetChoice' });
 
+  const itemAssetType: 'STOCK' | 'CRYPTO' =
+    baselineItem.draftPayload.recordKind === 'TRADE' &&
+    baselineItem.draftPayload.assetType === 'CRYPTO'
+      ? 'CRYPTO'
+      : 'STOCK';
+
   const compatiblePositions = useMemo(() => {
     const normalizedCurrency = (draftCurrency ?? '').trim().toUpperCase();
-    return stockPositions.filter(
-      (pos) => !normalizedCurrency || pos.currency === normalizedCurrency,
+    return positions.filter(
+      (pos) =>
+        pos.assetType === itemAssetType &&
+        (!normalizedCurrency || pos.currency === normalizedCurrency),
     );
-  }, [stockPositions, draftCurrency]);
+  }, [positions, itemAssetType, draftCurrency]);
 
   const missingSelectedPositionId = useMemo(() => {
     if (
@@ -216,8 +224,11 @@ function PendingItemEditDialogBody({
     const selectedStillCompatible =
       selected === TARGET_CREATE_NEW ||
       selected === TARGET_AUTO_MATCH ||
-      stockPositions.some(
-        (p) => p.id === selected && p.currency === nextCurrency,
+      positions.some(
+        (p) =>
+          p.id === selected &&
+          p.assetType === itemAssetType &&
+          p.currency === nextCurrency,
       );
 
     if (!selectedStillCompatible) {
@@ -319,6 +330,9 @@ function PendingItemEditDialogBody({
       baselineItem.draftPayload.recordKind === 'DIVIDEND') &&
     draftSymbol.trim().toUpperCase() === baselineItem.draftPayload.symbol &&
     draftCurrency.trim().toUpperCase() === baselineItem.draftPayload.currency;
+  const needsCurrencyConfirm = liveErrors.includes('CURRENCY_UNCONFIRMED');
+  const otherErrors = liveErrors.filter((c) => c !== 'CURRENCY_UNCONFIRMED');
+
   const newGroupParsed =
     baselineMatchesIdentity && baselineItem.targetMode === 'CREATE_NEW'
       ? parseNewPositionGroupKey(baselineItem.newPositionGroupKey)
@@ -332,13 +346,22 @@ function PendingItemEditDialogBody({
       }}
       className="space-y-4"
     >
-      {liveErrors.length > 0 && (
+      {needsCurrencyConfirm && (
+        <AnnouncementBanner
+          tone="warning"
+          toneLabel={t('a11y.bannerTone.warning')}
+        >
+          {t('brokerSync.editDialog.currencyUnconfirmedHint')}
+        </AnnouncementBanner>
+      )}
+
+      {otherErrors.length > 0 && (
         <AnnouncementBanner
           tone="danger"
           toneLabel={t('a11y.bannerTone.danger')}
         >
           <ul className="space-y-0.5">
-            {liveErrors.map((code) => (
+            {otherErrors.map((code) => (
               <li key={code}>{resolveValidationErrorText(code, t)}</li>
             ))}
           </ul>
@@ -829,9 +852,14 @@ function PendingItemEditDialogBody({
             )}
           {compatiblePositions.length === 0 && draftCurrency && (
             <p className="text-xs text-fg-muted">
-              {t('brokerSync.target.noCompatible', {
-                currency: draftCurrency.trim().toUpperCase(),
-              })}
+              {t(
+                itemAssetType === 'CRYPTO'
+                  ? 'brokerSync.target.noCompatibleCrypto'
+                  : 'brokerSync.target.noCompatible',
+                {
+                  currency: draftCurrency.trim().toUpperCase(),
+                },
+              )}
             </p>
           )}
         </div>
@@ -898,17 +926,21 @@ function PendingItemEditDialogBody({
       </div>
 
       <DialogFooter className="flex-col-reverse sm:flex-row sm:justify-between gap-2 pt-2">
-        <Button
-          type="button"
-          variant="quiet"
-          size="sm"
-          disabled={isBusy}
-          onClick={handleResetToRaw}
-          className="w-full sm:w-auto"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          {t('brokerSync.actions.resetToIbkr')}
-        </Button>
+        <div>
+          {baselineItem.provider === 'IBKR' && (
+            <Button
+              type="button"
+              variant="quiet"
+              size="sm"
+              disabled={isBusy}
+              onClick={handleResetToRaw}
+              className="w-full sm:w-auto"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              {t('brokerSync.actions.resetToIbkr')}
+            </Button>
+          )}
+        </div>
         <div className="flex flex-col-reverse sm:flex-row gap-2">
           <Button
             type="button"
@@ -961,7 +993,7 @@ export function PendingItemEditDialog({
   userTimezone,
   reportTimezone,
   tags,
-  stockPositions,
+  positions,
   onSaved,
   onApproved,
 }: PendingItemEditDialogProps) {
@@ -984,7 +1016,7 @@ export function PendingItemEditDialog({
             userTimezone={userTimezone}
             reportTimezone={reportTimezone}
             tags={tags}
-            stockPositions={stockPositions}
+            positions={positions}
             onSaved={onSaved}
             onApproved={onApproved}
           />

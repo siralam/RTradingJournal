@@ -65,6 +65,8 @@ function extractLocationBlocks(): { header: string; body: string }[] {
 const NAVIGATION_ONLY_ORIGINS = new Set([
   // Attribution link required by the CC BY 4.0 licence on the legal page.
   'https://github.com',
+  // External setup console link in FutuConnectionDialog.
+  'https://open.futunn.com',
 ]);
 
 /**

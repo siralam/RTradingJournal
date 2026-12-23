@@ -92,6 +92,7 @@ export { useLlmModels, useLlmChat } from './useLlm';
 export { useCreateSupportRequest } from './useSupport';
 export {
   nextBrokerSyncPollIntervalMs,
+  useBrokerConnections,
   useIbkrConnection,
   useBrokerLatestRun,
   useBrokerSyncRuns,
@@ -99,7 +100,13 @@ export {
   useUpsertIbkrConnection,
   useTestIbkrConnection,
   useDeleteIbkrConnection,
+  useGenerateFutuKeyPair,
+  useUpsertFutuConnection,
+  useTestFutuConnection,
+  useDeleteFutuConnection,
+  useTriggerBrokerSync,
   useTriggerIbkrSync,
+  useTriggerFutuSync,
   useUpdateBrokerPendingItem,
   useApproveBrokerPendingItems,
   useDismissBrokerPendingItems,

@@ -15,6 +15,7 @@ import { Card, Pill } from '../ds';
 import { Button } from '../ds-primitives/button';
 import { Checkbox } from '../ds-primitives/checkbox';
 import { TagDisplay } from '../TagDisplay';
+import { BrokerBadge } from './BrokerIcons';
 import { PendingItemCard, PendingItemKindChip } from './PendingItemCard';
 import {
   formatPendingDetails,
@@ -89,6 +90,7 @@ export function PendingItemList({
                       />
                     </th>
                   )}
+                  <th>{t('brokerSync.columns.broker')}</th>
                   <th>{t('brokerSync.columns.date')}</th>
                   <th>{t('brokerSync.columns.type')}</th>
                   <th>{t('brokerSync.columns.symbol')}</th>
@@ -106,6 +108,14 @@ export function PendingItemList({
                   const hasErrors = item.validationErrors.length > 0;
                   const symbolLabel = formatPendingSymbol(item);
                   const targetLabel = formatTargetLabel(item, positionsById, t);
+                  const isCryptoTrade =
+                    item.draftPayload.recordKind === 'TRADE' &&
+                    item.draftPayload.assetType === 'CRYPTO';
+                  const providerName = t(
+                    item.provider === 'FUTU'
+                      ? 'brokerSync.brokers.futu.name'
+                      : 'brokerSync.brokers.ibkr.name',
+                  );
                   return (
                     <tr key={item.id}>
                       {mode === 'pending' && (
@@ -121,6 +131,15 @@ export function PendingItemList({
                           />
                         </td>
                       )}
+                      <td>
+                        <span
+                          title={providerName}
+                          aria-label={providerName}
+                          className="inline-flex"
+                        >
+                          <BrokerBadge provider={item.provider} size="sm" />
+                        </span>
+                      </td>
                       <td className="whitespace-nowrap text-xs text-fg-muted tabular-nums">
                         {formatDateTime(item.draftPayload.date, userTimezone)}
                       </td>
@@ -128,10 +147,17 @@ export function PendingItemList({
                         <PendingItemKindChip item={item} />
                       </td>
                       <td
-                        className="font-semibold text-sm text-fg max-w-[180px] truncate"
+                        className="font-semibold text-sm text-fg max-w-[200px]"
                         title={symbolLabel}
                       >
-                        {symbolLabel}
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="truncate">{symbolLabel}</span>
+                          {isCryptoTrade && (
+                            <Pill variant="info" className="shrink-0">
+                              {t('brokerSync.item.crypto')}
+                            </Pill>
+                          )}
+                        </div>
                       </td>
                       <td className="text-sm text-fg whitespace-nowrap tabular-nums">
                         {formatPendingDetails(item, mask, t)}

@@ -8,22 +8,31 @@ import {
 import {
   ApiError,
   approveBrokerPendingItems,
+  deleteFutuConnection,
   deleteIbkrConnection,
   dismissBrokerPendingItems,
+  generateFutuKeyPair,
+  getBrokerConnections,
   getBrokerPendingItems,
   getBrokerSyncRuns,
   getIbkrConnection,
   restoreBrokerPendingItem,
+  testFutuConnection,
   testIbkrConnection,
+  triggerFutuSync,
   triggerIbkrSync,
   updateBrokerPendingItem,
+  upsertFutuConnection,
   upsertIbkrConnection,
+  type BrokerProvider,
   type BrokerSyncRun,
   type ListBrokerPendingItemsQuery,
   type ListBrokerSyncRunsQuery,
+  type TestFutuConnectionInput,
   type TestIbkrConnectionInput,
   type TriggerBrokerSyncInput,
   type UpdateBrokerPendingItemInput,
+  type UpsertFutuConnectionInput,
   type UpsertIbkrConnectionInput,
 } from '../utils/api';
 import { queryKeys } from './queryKeys';
@@ -36,6 +45,19 @@ export function nextBrokerSyncPollIntervalMs(
   return runs?.some((r) => r.status === 'RUNNING')
     ? BROKER_SYNC_POLL_MS
     : false;
+}
+
+export function useBrokerConnections(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.brokerSync.connections,
+    queryFn: getBrokerConnections,
+    enabled,
+    staleTime: 0,
+    retry: (failureCount, error) => {
+      if (error instanceof ApiError && error.status === 503) return false;
+      return failureCount < 2;
+    },
+  });
 }
 
 export function useIbkrConnection(enabled = true) {
@@ -51,10 +73,15 @@ export function useIbkrConnection(enabled = true) {
   });
 }
 
-export function useBrokerLatestRun(enabled = true) {
+export function useBrokerLatestRun(enabled = true, provider?: BrokerProvider) {
+  const query: ListBrokerSyncRunsQuery = {
+    page: 1,
+    pageSize: 1,
+    ...(provider ? { provider } : {}),
+  };
   return useQuery({
-    queryKey: queryKeys.brokerSync.runs({ page: 1, pageSize: 1 }),
-    queryFn: () => getBrokerSyncRuns({ page: 1, pageSize: 1 }),
+    queryKey: queryKeys.brokerSync.runs(query),
+    queryFn: () => getBrokerSyncRuns(query),
     enabled,
     staleTime: 0,
     refetchInterval: (q) => nextBrokerSyncPollIntervalMs(q.state.data?.data),
@@ -100,6 +127,9 @@ export function useUpsertIbkrConnection() {
         const connection = await upsertIbkrConnection(input);
         queryClient.setQueryData(queryKeys.brokerSync.connection, connection);
         void queryClient.invalidateQueries({
+          queryKey: queryKeys.brokerSync.connections,
+        });
+        void queryClient.invalidateQueries({
           queryKey: queryKeys.brokerSync.runsAll,
         });
         void queryClient.invalidateQueries({
@@ -141,23 +171,114 @@ export function useDeleteIbkrConnection() {
       void queryClient.invalidateQueries({
         queryKey: queryKeys.brokerSync.connection,
       });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.brokerSync.connections,
+      });
     },
   });
 }
 
-export function useTriggerIbkrSync() {
+// Avoid useMutation for Futu keypair/save/test so private keys and AppKeys never enter MutationCache.
+export function useGenerateFutuKeyPair() {
+  const [isPending, setIsPending] = useState(false);
+
+  const mutateAsync = useCallback(async () => {
+    setIsPending(true);
+    try {
+      return await generateFutuKeyPair();
+    } finally {
+      setIsPending(false);
+    }
+  }, []);
+
+  return { mutateAsync, isPending };
+}
+
+export function useUpsertFutuConnection() {
+  const queryClient = useQueryClient();
+  const [isPending, setIsPending] = useState(false);
+
+  const mutateAsync = useCallback(
+    async (input: UpsertFutuConnectionInput) => {
+      setIsPending(true);
+      try {
+        const connection = await upsertFutuConnection(input);
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.brokerSync.connections,
+        });
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.brokerSync.runsAll,
+        });
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.brokerSync.pendingAll,
+        });
+        return connection;
+      } finally {
+        setIsPending(false);
+      }
+    },
+    [queryClient],
+  );
+
+  return { mutateAsync, isPending };
+}
+
+export function useTestFutuConnection() {
+  const [isPending, setIsPending] = useState(false);
+
+  const mutateAsync = useCallback(async (input: TestFutuConnectionInput) => {
+    setIsPending(true);
+    try {
+      return await testFutuConnection(input);
+    } finally {
+      setIsPending(false);
+    }
+  }, []);
+
+  return { mutateAsync, isPending };
+}
+
+export function useDeleteFutuConnection() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input?: TriggerBrokerSyncInput) => triggerIbkrSync(input),
+    mutationFn: () => deleteFutuConnection(),
+    onSuccess: () => {
+      queryClient.removeQueries({ queryKey: queryKeys.brokerSync.runsAll });
+      queryClient.removeQueries({ queryKey: queryKeys.brokerSync.pendingAll });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.brokerSync.connections,
+      });
+    },
+  });
+}
+
+export function useTriggerBrokerSync(provider: BrokerProvider) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input?: TriggerBrokerSyncInput) =>
+      provider === 'FUTU' ? triggerFutuSync(input) : triggerIbkrSync(input),
     onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: queryKeys.brokerSync.runsAll,
       });
       void queryClient.invalidateQueries({
-        queryKey: queryKeys.brokerSync.connection,
+        queryKey: queryKeys.brokerSync.connections,
       });
+      if (provider === 'IBKR') {
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.brokerSync.connection,
+        });
+      }
     },
   });
+}
+
+export function useTriggerIbkrSync() {
+  return useTriggerBrokerSync('IBKR');
+}
+
+export function useTriggerFutuSync() {
+  return useTriggerBrokerSync('FUTU');
 }
 
 export function useUpdateBrokerPendingItem() {

@@ -48,6 +48,9 @@ const KNOWN_SYNC_ERROR_CODES = new Set<string>([
   'TARGET_POSITION_GONE',
   'TOKEN_EXPIRED',
   'INVALID_QUERY_ID',
+  'INSUFFICIENT_PERMISSION',
+  'INVALID_PRIVATE_KEY',
+  'NO_AUTHORIZED_ACCOUNTS',
   'RATE_LIMITED',
   'UPSTREAM_UNAVAILABLE',
   'RESPONSE_TOO_LARGE',
@@ -86,48 +89,55 @@ export interface TargetPositionOption {
   id: string;
   ticker: string;
   currency: string;
+  assetType: 'STOCK' | 'CRYPTO';
   isOpen: boolean;
   canonicalSymbol: string | null;
 }
 
-export function buildStockPositionOptions(
+export function buildPositionOptions(
   openPositions: readonly OpenPosition[],
   closedPositions: readonly ClosedPosition[],
 ): TargetPositionOption[] {
   const seen = new Set<string>();
   const out: TargetPositionOption[] = [];
-  for (const pos of openPositions) {
-    if (pos.assetType !== 'STOCK' || seen.has(pos.id)) continue;
+  const push = (pos: OpenPosition | ClosedPosition, isOpen: boolean): void => {
+    if (
+      (pos.assetType !== 'STOCK' && pos.assetType !== 'CRYPTO') ||
+      seen.has(pos.id)
+    ) {
+      return;
+    }
     seen.add(pos.id);
     out.push({
       id: pos.id,
       ticker: pos.ticker,
       currency: pos.currency,
-      isOpen: true,
+      assetType: pos.assetType,
+      isOpen,
       canonicalSymbol: pos.canonicalSymbol,
     });
-  }
-  for (const pos of closedPositions) {
-    if (pos.assetType !== 'STOCK' || seen.has(pos.id)) continue;
-    seen.add(pos.id);
-    out.push({
-      id: pos.id,
-      ticker: pos.ticker,
-      currency: pos.currency,
-      isOpen: false,
-      canonicalSymbol: pos.canonicalSymbol,
-    });
-  }
+  };
+  for (const pos of openPositions) push(pos, true);
+  for (const pos of closedPositions) push(pos, false);
   return out.sort((a, b) => a.ticker.localeCompare(b.ticker));
 }
 
-export function parseNewPositionGroupKey(
-  groupKey: string | null,
-): { symbol: string; currency: string } | null {
+export const buildStockPositionOptions = buildPositionOptions;
+
+export function parseNewPositionGroupKey(groupKey: string | null): {
+  symbol: string;
+  currency: string;
+  assetType?: 'CRYPTO';
+} | null {
   if (!groupKey || !groupKey.startsWith('new:')) return null;
   const parts = groupKey.split(':');
-  if (parts.length !== 3 || !parts[1] || !parts[2]) return null;
-  return { symbol: parts[1], currency: parts[2] };
+  if (parts.length === 3 && parts[1] && parts[2]) {
+    return { symbol: parts[1], currency: parts[2] };
+  }
+  if (parts.length === 4 && parts[1] === 'CRYPTO' && parts[2] && parts[3]) {
+    return { symbol: parts[2], currency: parts[3], assetType: 'CRYPTO' };
+  }
+  return null;
 }
 
 export function formatTargetLabel(
@@ -383,11 +393,17 @@ export function buildPendingUpdatePayload(
     }
     case 'CASHFLOW': {
       const nextCurrency = cleanUpper(values.currency);
+      const needsCurrencyConfirmation = item.validationErrors.includes(
+        'CURRENCY_UNCONFIRMED',
+      );
       if (values.type !== existing.type) draft.type = values.type;
       if (values.amount.trim() !== existing.amount) {
         draft.amount = values.amount.trim();
       }
-      if (nextCurrency !== existing.currency) draft.currency = nextCurrency;
+      // Explicitly send currency when confirming a Futu cash log so the backend clears CURRENCY_UNCONFIRMED.
+      if (nextCurrency !== existing.currency || needsCurrencyConfirmation) {
+        draft.currency = nextCurrency;
+      }
       break;
     }
     case 'FX_CONVERSION': {
@@ -585,6 +601,7 @@ export function deriveResetValuesFromRaw(
   item: BrokerPendingItem,
   reportTimezone: string,
 ): Partial<PendingEditFormValues> {
+  if (item.provider !== 'IBKR') return {};
   const raw = item.rawPayload;
   const fills: Record<string, string>[] =
     'fills' in raw && Array.isArray(raw.fills)

@@ -4,11 +4,14 @@ import { format } from 'date-fns';
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
 import { shiftDay, todayUtcDay } from '@rtj/shared';
 import {
+  FUTU_MAX_BULK_YEARS,
+  FUTU_MAX_CHUNK_DAYS,
   IBKR_FLEX_MAX_CHUNK_DAYS,
   IBKR_MAX_BULK_YEARS,
+  type BrokerProvider,
   type BrokerSyncRun,
 } from '../../utils/api';
-import { useTriggerIbkrSync } from '../../hooks';
+import { useTriggerBrokerSync } from '../../hooks';
 import { AnnouncementBanner } from '../ds';
 import { Button } from '../ds-primitives/button';
 import { DateTimePicker } from '../ds-primitives/date-time-picker';
@@ -21,6 +24,7 @@ import {
   DialogTitle,
 } from '../ds-primitives/dialog';
 import { Label } from '../ds-primitives/label';
+import { BrokerBadge } from './BrokerIcons';
 import {
   formatUnsupportedBreakdown,
   resolveBrokerSyncErrorCodeText,
@@ -30,10 +34,26 @@ import {
 export interface BulkSyncDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  provider: BrokerProvider;
   runs: BrokerSyncRun[];
   latestRun: BrokerSyncRun | null;
   hasRunningRun: boolean;
   onStarted?: () => void;
+}
+
+function getProviderBulkLimits(provider: BrokerProvider) {
+  if (provider === 'FUTU') {
+    return {
+      maxYears: FUTU_MAX_BULK_YEARS,
+      chunkDays: FUTU_MAX_CHUNK_DAYS,
+      nameKey: 'brokerSync.brokers.futu.name',
+    };
+  }
+  return {
+    maxYears: IBKR_MAX_BULK_YEARS,
+    chunkDays: IBKR_FLEX_MAX_CHUNK_DAYS,
+    nameKey: 'brokerSync.brokers.ibkr.name',
+  };
 }
 
 function parseUtcIsoDayToLocalDate(isoDay: string): Date {
@@ -41,10 +61,10 @@ function parseUtcIsoDayToLocalDate(isoDay: string): Date {
   return new Date(y, m - 1, d);
 }
 
-function earliestAllowedUtcDay(now: Date): string {
+function earliestAllowedUtcDay(now: Date, maxYears: number): string {
   return new Date(
     Date.UTC(
-      now.getUTCFullYear() - IBKR_MAX_BULK_YEARS,
+      now.getUTCFullYear() - maxYears,
       now.getUTCMonth(),
       now.getUTCDate(),
     ),
@@ -55,13 +75,16 @@ function earliestAllowedUtcDay(now: Date): string {
 
 function BulkSyncDialogBody({
   onOpenChange,
+  provider,
   runs,
   latestRun,
   hasRunningRun,
   onStarted,
 }: Omit<BulkSyncDialogProps, 'open'>) {
   const { t } = useTranslation();
-  const triggerSync = useTriggerIbkrSync();
+  const triggerSync = useTriggerBrokerSync(provider);
+  const limits = getProviderBulkLimits(provider);
+  const brokerName = t(limits.nameKey);
 
   const [fromDate, setFromDate] = useState<Date | null>(() =>
     parseUtcIsoDayToLocalDate(shiftDay(todayUtcDay(new Date()), -30)),
@@ -93,7 +116,7 @@ function BulkSyncDialogBody({
     const toIso = format(toDate, 'yyyy-MM-dd');
     const now = new Date();
     const today = todayUtcDay(now);
-    const minFrom = earliestAllowedUtcDay(now);
+    const minFrom = earliestAllowedUtcDay(now, limits.maxYears);
 
     if (fromIso > toIso || toIso > today) {
       setError(t('brokerSync.bulkSyncDialog.invalidRange'));
@@ -102,7 +125,7 @@ function BulkSyncDialogBody({
     if (fromIso < minFrom) {
       setError(
         t('brokerSync.bulkSyncDialog.rangeTooLong', {
-          years: IBKR_MAX_BULK_YEARS,
+          years: limits.maxYears,
           minFrom,
         }),
       );
@@ -125,8 +148,9 @@ function BulkSyncDialogBody({
     <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
       <AnnouncementBanner tone="info" toneLabel={t('a11y.bannerTone.info')}>
         {t('brokerSync.bulkSyncDialog.chunkNote', {
-          years: IBKR_MAX_BULK_YEARS,
-          chunkDays: IBKR_FLEX_MAX_CHUNK_DAYS,
+          broker: brokerName,
+          years: limits.maxYears,
+          chunkDays: limits.chunkDays,
         })}
       </AnnouncementBanner>
 
@@ -172,6 +196,7 @@ function BulkSyncDialogBody({
             </div>
             <p className="text-xs text-fg-muted">
               {t('brokerSync.bulkSyncDialog.runningDesc', {
+                broker: brokerName,
                 from: activeRun.fromDate,
                 to: activeRun.toDate,
               })}
@@ -250,25 +275,36 @@ function BulkSyncDialogBody({
 export function BulkSyncDialog({
   open,
   onOpenChange,
+  provider,
   runs,
   latestRun,
   hasRunningRun,
   onStarted,
 }: BulkSyncDialogProps) {
   const { t } = useTranslation();
+  const brokerName = t(getProviderBulkLimits(provider).nameKey);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{t('brokerSync.bulkSyncDialog.title')}</DialogTitle>
-          <DialogDescription>
-            {t('brokerSync.bulkSyncDialog.description')}
-          </DialogDescription>
+          <div className="flex items-start gap-3">
+            <BrokerBadge provider={provider} size="sm" />
+            <div className="space-y-1">
+              <DialogTitle>{t('brokerSync.bulkSyncDialog.title')}</DialogTitle>
+              <DialogDescription>
+                {t('brokerSync.bulkSyncDialog.description', {
+                  broker: brokerName,
+                })}
+              </DialogDescription>
+            </div>
+          </div>
         </DialogHeader>
         {open && (
           <BulkSyncDialogBody
+            key={provider}
             onOpenChange={onOpenChange}
+            provider={provider}
             runs={runs}
             latestRun={latestRun}
             hasRunningRun={hasRunningRun}

@@ -15,24 +15,28 @@ import {
   X,
 } from 'lucide-react';
 import {
+  FUTU_DEFAULT_CASH_LOG_CURRENCY,
+  FUTU_DEFAULT_REPORT_TIMEZONE,
   IBKR_DEFAULT_REPORT_TIMEZONE,
   errorReferenceCode,
+  type BrokerConnection,
   type BrokerPendingItem,
   type BrokerPendingRecordKind,
+  type BrokerProvider,
   type BrokerSyncRun,
 } from '../../utils/api';
 import {
   queryKeys,
   useApproveBrokerPendingItems,
-  useBrokerLatestRun,
+  useBrokerConnections,
   useBrokerPendingItems,
   useBrokerSyncRuns,
   useClosedPositions,
   useDismissBrokerPendingItems,
-  useIbkrConnection,
   useOpenPositions,
   useRestoreBrokerPendingItem,
   useTags,
+  useTriggerFutuSync,
   useTriggerIbkrSync,
   useUserTimezone,
 } from '../../hooks';
@@ -58,7 +62,7 @@ import {
   TabsTrigger,
 } from '../ds-primitives/tabs';
 import {
-  buildStockPositionOptions,
+  buildPositionOptions,
   formatUnsupportedBreakdown,
   isBrokerSyncNotConfiguredError,
   resolveBrokerSyncErrorCodeText,
@@ -69,12 +73,14 @@ import { PendingItemEditDialog } from './PendingItemEditDialog';
 import { BulkSyncDialog } from './BulkSyncDialog';
 import { BrokerBadge } from './BrokerIcons';
 import { IbkrConnectionDialog } from './IbkrConnectionDialog';
+import { FutuConnectionDialog } from './FutuConnectionDialog';
 
 type PageTab = 'pending' | 'history' | 'dismissed';
 
 const PENDING_PAGE_SIZE = 25;
 const RUNS_PAGE_SIZE = 20;
-const ALL_KINDS = '__ALL__';
+const ALL_FILTER = '__ALL__';
+const SUPPORTED_PROVIDERS: readonly BrokerProvider[] = ['IBKR', 'FUTU'];
 
 function statusPillVariant(
   status: BrokerSyncRun['status'],
@@ -84,6 +90,246 @@ function statusPillVariant(
   return 'destructive';
 }
 
+function brokerNameKey(provider: BrokerProvider): string {
+  return provider === 'FUTU'
+    ? 'brokerSync.brokers.futu.name'
+    : 'brokerSync.brokers.ibkr.name';
+}
+
+function brokerMethodKey(provider: BrokerProvider): string {
+  return provider === 'FUTU'
+    ? 'brokerSync.brokers.futu.method'
+    : 'brokerSync.brokers.ibkr.method';
+}
+
+function brokerSupportedKey(provider: BrokerProvider): string {
+  return provider === 'FUTU'
+    ? 'brokerSync.brokers.futu.supported'
+    : 'brokerSync.brokers.ibkr.supported';
+}
+
+function BrokerPickerTile({
+  provider,
+  disabled,
+  compact,
+  onClick,
+}: {
+  provider: BrokerProvider;
+  disabled: boolean;
+  compact: boolean;
+  onClick: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className="ds-card group flex flex-col justify-between gap-4 p-4 text-left transition-colors hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+    >
+      <div className="space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <BrokerBadge provider={provider} size={compact ? 'md' : 'lg'} />
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-fg truncate">
+                {t(brokerNameKey(provider))}
+              </div>
+              <div className="text-xs text-fg-muted truncate">
+                {t(brokerMethodKey(provider))}
+              </div>
+            </div>
+          </div>
+          <Pill variant="neutral" className="shrink-0">
+            {t('brokerSync.brokers.readOnly')}
+          </Pill>
+        </div>
+        {!compact && (
+          <p className="text-xs text-fg-muted leading-relaxed">
+            {t(brokerSupportedKey(provider))}
+          </p>
+        )}
+      </div>
+
+      <div className="flex items-center justify-between pt-3 border-t border-border/60 text-xs font-medium text-primary">
+        <span>{t('brokerSync.brokers.connectAction')}</span>
+        <ChevronRight
+          className="w-4 h-4 transition-transform group-hover:translate-x-0.5"
+          aria-hidden
+        />
+      </div>
+    </button>
+  );
+}
+
+function ConnectedBrokerCard({
+  connection,
+  userTimezone,
+  notConfigured,
+  isTriggering,
+  isRunning,
+  onSyncNow,
+  onOpenBulkSync,
+  onOpenSettings,
+}: {
+  connection: BrokerConnection;
+  userTimezone: string;
+  notConfigured: boolean;
+  isTriggering: boolean;
+  isRunning: boolean;
+  onSyncNow: () => void;
+  onOpenBulkSync: () => void;
+  onOpenSettings: () => void;
+}) {
+  const { t } = useTranslation();
+  const provider = connection.provider;
+  const busy = isTriggering || isRunning;
+  const futuConfig = provider === 'FUTU' ? connection.providerConfig : null;
+  const futuAccountCount = futuConfig
+    ? futuConfig.selectedAccountIds.length > 0
+      ? futuConfig.selectedAccountIds.length
+      : futuConfig.authorizedAccounts.length
+    : 0;
+
+  return (
+    <Card className="p-4 space-y-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3 min-w-0">
+          <BrokerBadge provider={provider} size="md" />
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold text-fg">
+                {t(brokerNameKey(provider))}
+              </span>
+              {connection.lastSyncStatus === 'TOKEN_EXPIRED' ? (
+                <Pill variant="destructive">
+                  {t(
+                    provider === 'FUTU'
+                      ? 'brokerSync.status.credentialsExpired'
+                      : 'brokerSync.status.tokenExpired',
+                  )}
+                </Pill>
+              ) : connection.lastSyncStatus === 'ERROR' ? (
+                <Pill variant="warning">{t('brokerSync.status.error')}</Pill>
+              ) : (
+                <Pill variant="success">{t('brokerSync.status.ok')}</Pill>
+              )}
+              {connection.tokenLast4 && (
+                <span className="text-xs font-mono text-fg-muted">
+                  {t(
+                    provider === 'FUTU'
+                      ? 'brokerSync.status.appKeyMasked'
+                      : 'brokerSync.status.tokenMasked',
+                    { last4: connection.tokenLast4 },
+                  )}
+                </span>
+              )}
+            </div>
+            <div className="text-xs text-fg-muted">
+              {t(brokerMethodKey(provider))}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button
+            type="button"
+            size="sm"
+            disabled={notConfigured || busy}
+            onClick={onSyncNow}
+          >
+            {busy ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <RefreshCw className="w-4 h-4" />
+            )}
+            {busy
+              ? t('brokerSync.actions.syncing')
+              : t('brokerSync.actions.syncNow')}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={notConfigured || isRunning}
+            onClick={onOpenBulkSync}
+          >
+            <CalendarRange className="w-4 h-4" />
+            {t('brokerSync.actions.importRange')}
+          </Button>
+          <Button
+            type="button"
+            size="icon"
+            disabled={notConfigured}
+            onClick={onOpenSettings}
+            aria-label={`${t('brokerSync.actions.settings')} — ${t(brokerNameKey(provider))}`}
+            title={t('brokerSync.actions.settings')}
+          >
+            <Settings className="w-4 h-4" />
+          </Button>
+        </div>
+      </div>
+
+      <div className="border-t border-border/70 pt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-fg-muted">
+        {provider === 'IBKR' ? (
+          <span>
+            {t('brokerSync.status.queryId')}:{' '}
+            <strong className="font-mono text-fg">
+              {connection.flexQueryId ?? '—'}
+            </strong>
+          </span>
+        ) : (
+          <>
+            <span>
+              {t('brokerSync.status.accountsCount')}:{' '}
+              <strong className="text-fg tabular-nums">
+                {futuAccountCount > 0 ? futuAccountCount : '—'}
+              </strong>
+            </span>
+            <span>
+              {t('brokerSync.status.defaultCurrency')}:{' '}
+              <strong className="text-fg">
+                {futuConfig?.defaultCashLogCurrency ??
+                  FUTU_DEFAULT_CASH_LOG_CURRENCY}
+              </strong>
+            </span>
+          </>
+        )}
+        <span>
+          {t('brokerSync.status.timezone')}:{' '}
+          <strong className="text-fg">{connection.reportTimezone}</strong>
+        </span>
+        <span>
+          {t('brokerSync.status.autoSync')}:{' '}
+          <strong className="text-fg">
+            {t(
+              connection.autoSyncEnabled
+                ? 'brokerSync.status.autoSyncOn'
+                : 'brokerSync.status.autoSyncOff',
+            )}
+          </strong>
+        </span>
+        <span>
+          {t('brokerSync.status.lastSynced')}:{' '}
+          <strong className="text-fg">
+            {connection.lastSyncedAt
+              ? formatDateTime(connection.lastSyncedAt, userTimezone)
+              : t('brokerSync.status.neverSynced')}
+          </strong>
+        </span>
+        {connection.lastSyncCursorDate && (
+          <span>
+            {t('brokerSync.status.cursorDate')}:{' '}
+            <strong className="text-fg tabular-nums">
+              {connection.lastSyncCursorDate}
+            </strong>
+          </span>
+        )}
+      </div>
+    </Card>
+  );
+}
+
 export function BrokerSyncPage() {
   const { t } = useTranslation();
   const dialog = useDialog();
@@ -91,46 +337,114 @@ export function BrokerSyncPage() {
   const userTimezone = useUserTimezone() ?? 'UTC';
 
   const [activeTab, setActiveTab] = useState<PageTab>('pending');
-  const [kindFilter, setKindFilter] = useState<string>(ALL_KINDS);
+  const [kindFilter, setKindFilter] = useState<string>(ALL_FILTER);
+  const [pendingProviderFilter, setPendingProviderFilter] =
+    useState<string>(ALL_FILTER);
+  const [runsProviderFilter, setRunsProviderFilter] =
+    useState<string>(ALL_FILTER);
   const [errorsOnly, setErrorsOnly] = useState(false);
   const [pendingPage, setPendingPage] = useState(1);
   const [dismissedPage, setDismissedPage] = useState(1);
   const [runsPage, setRunsPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
-  const [connectionOpen, setConnectionOpen] = useState(false);
+  const [ibkrDialogOpen, setIbkrDialogOpen] = useState(false);
+  const [futuDialogOpen, setFutuDialogOpen] = useState(false);
   const [bulkSyncOpen, setBulkSyncOpen] = useState(false);
+  const [bulkSyncProvider, setBulkSyncProvider] =
+    useState<BrokerProvider>('IBKR');
   const [editingItem, setEditingItem] = useState<BrokerPendingItem | null>(
     null,
   );
 
-  const connectionQuery = useIbkrConnection(true);
-  const notConfigured = isBrokerSyncNotConfiguredError(connectionQuery.error);
-  const connection = connectionQuery.data ?? null;
-  const isConnected = connection?.connected === true;
+  const connectionsQuery = useBrokerConnections(true);
+  const notConfigured = isBrokerSyncNotConfiguredError(connectionsQuery.error);
+  const connections = useMemo(
+    () => connectionsQuery.data ?? [],
+    [connectionsQuery.data],
+  );
 
-  const latestRunQuery = useBrokerLatestRun(isConnected);
-  const latestRun = latestRunQuery.data?.data[0] ?? null;
+  const connectionByProvider = useMemo(() => {
+    const map = new Map<BrokerProvider, BrokerConnection>();
+    for (const conn of connections) {
+      map.set(conn.provider, conn);
+    }
+    return map;
+  }, [connections]);
+
+  const ibkrConnection = connectionByProvider.get('IBKR') ?? null;
+  const futuConnection = connectionByProvider.get('FUTU') ?? null;
+
+  const connectedBrokers = useMemo(
+    () =>
+      SUPPORTED_PROVIDERS.map((p) => connectionByProvider.get(p)).filter(
+        (c): c is BrokerConnection => c?.connected === true,
+      ),
+    [connectionByProvider],
+  );
+  const unconnectedProviders = useMemo(
+    () =>
+      SUPPORTED_PROVIDERS.filter(
+        (p) => connectionByProvider.get(p)?.connected !== true,
+      ),
+    [connectionByProvider],
+  );
+  const hasAnyConnected = connectedBrokers.length > 0;
+
+  const recentRunsQuery = useBrokerSyncRuns(
+    { page: 1, pageSize: 10 },
+    hasAnyConnected,
+  );
+  const recentRuns = useMemo(
+    () => recentRunsQuery.data?.data ?? [],
+    [recentRunsQuery.data?.data],
+  );
 
   const runsQuery = useBrokerSyncRuns(
-    { page: runsPage, pageSize: RUNS_PAGE_SIZE },
-    isConnected,
+    {
+      ...(runsProviderFilter !== ALL_FILTER
+        ? { provider: runsProviderFilter as BrokerProvider }
+        : {}),
+      page: runsPage,
+      pageSize: RUNS_PAGE_SIZE,
+    },
+    hasAnyConnected,
   );
-  const runs = runsQuery.data?.data ?? [];
-  const runningRun =
-    latestRun?.status === 'RUNNING'
-      ? latestRun
-      : (runs.find((r) => r.status === 'RUNNING') ?? null);
+  const runs = useMemo(
+    () => runsQuery.data?.data ?? [],
+    [runsQuery.data?.data],
+  );
+
+  const runningByProvider = useMemo(() => {
+    const combined = [...recentRuns, ...runs];
+    const map: Record<BrokerProvider, BrokerSyncRun | null> = {
+      IBKR: null,
+      FUTU: null,
+    };
+    for (const run of combined) {
+      if (run.status === 'RUNNING' && !map[run.provider]) {
+        map[run.provider] = run;
+      }
+    }
+    return map;
+  }, [recentRuns, runs]);
+
+  const runningRuns = SUPPORTED_PROVIDERS.map(
+    (p) => runningByProvider[p],
+  ).filter((r): r is BrokerSyncRun => r !== null);
+  const anyRunning = runningRuns.length > 0;
 
   const wasRunningRef = useRef(false);
   useEffect(() => {
-    const isRunning = runningRun !== null;
-    if (wasRunningRef.current && !isRunning) {
+    if (wasRunningRef.current && !anyRunning) {
       void queryClient.invalidateQueries({
         queryKey: queryKeys.brokerSync.pendingAll,
       });
       void queryClient.invalidateQueries({
         queryKey: queryKeys.brokerSync.runsAll,
+      });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.brokerSync.connections,
       });
       void queryClient.invalidateQueries({
         queryKey: queryKeys.brokerSync.connection,
@@ -139,23 +453,29 @@ export function BrokerSyncPage() {
         queryKey: queryKeys.notifications.all,
       });
     }
-    wasRunningRef.current = isRunning;
-  }, [runningRun, queryClient]);
+    wasRunningRef.current = anyRunning;
+  }, [anyRunning, queryClient]);
 
-  const hasActiveFilter = kindFilter !== ALL_KINDS || errorsOnly;
+  const hasActiveFilter =
+    kindFilter !== ALL_FILTER ||
+    pendingProviderFilter !== ALL_FILTER ||
+    errorsOnly;
   const pendingParams = {
     status: 'PENDING' as const,
-    ...(kindFilter !== ALL_KINDS
+    ...(pendingProviderFilter !== ALL_FILTER
+      ? { provider: pendingProviderFilter as BrokerProvider }
+      : {}),
+    ...(kindFilter !== ALL_FILTER
       ? { recordKind: kindFilter as BrokerPendingRecordKind }
       : {}),
     ...(errorsOnly ? { hasErrors: true } : {}),
     page: pendingPage,
     pageSize: PENDING_PAGE_SIZE,
   };
-  const pendingQuery = useBrokerPendingItems(pendingParams, isConnected);
+  const pendingQuery = useBrokerPendingItems(pendingParams, hasAnyConnected);
   const pendingBadgeQuery = useBrokerPendingItems(
     { status: 'PENDING', page: 1, pageSize: 1 },
-    isConnected && hasActiveFilter,
+    hasAnyConnected && hasActiveFilter,
   );
   const dismissedQuery = useBrokerPendingItems(
     {
@@ -163,37 +483,48 @@ export function BrokerSyncPage() {
       page: dismissedPage,
       pageSize: PENDING_PAGE_SIZE,
     },
-    isConnected && activeTab === 'dismissed',
+    hasAnyConnected && activeTab === 'dismissed',
   );
 
-  const tagsQuery = useTags(isConnected);
-  const openPositionsQuery = useOpenPositions(isConnected);
+  const tagsQuery = useTags(hasAnyConnected);
+  const openPositionsQuery = useOpenPositions(hasAnyConnected);
   const closedPositionsQuery = useClosedPositions(
     { page: 1, pageSize: 200 },
-    isConnected,
+    hasAnyConnected,
   );
 
-  const triggerSyncMutation = useTriggerIbkrSync();
+  const triggerIbkrSyncMutation = useTriggerIbkrSync();
+  const triggerFutuSyncMutation = useTriggerFutuSync();
   const approveMutation = useApproveBrokerPendingItems();
   const dismissMutation = useDismissBrokerPendingItems();
   const restoreMutation = useRestoreBrokerPendingItem();
 
   const tags = tagsQuery.data ?? [];
-  const stockPositions = useMemo(
+  const positionOptions = useMemo(
     () =>
-      buildStockPositionOptions(
+      buildPositionOptions(
         openPositionsQuery.data ?? [],
         closedPositionsQuery.data?.data ?? [],
       ),
     [openPositionsQuery.data, closedPositionsQuery.data?.data],
   );
   const positionsById = useMemo(
-    () => new Map(stockPositions.map((p) => [p.id, p])),
-    [stockPositions],
+    () => new Map(positionOptions.map((p) => [p.id, p])),
+    [positionOptions],
   );
 
   const pendingItems = pendingQuery.data?.data ?? [];
   const dismissedItems = dismissedQuery.data?.data ?? [];
+
+  const openConnectionDialog = (provider: BrokerProvider) => {
+    if (provider === 'FUTU') setFutuDialogOpen(true);
+    else setIbkrDialogOpen(true);
+  };
+
+  const openBulkSyncDialog = (provider: BrokerProvider) => {
+    setBulkSyncProvider(provider);
+    setBulkSyncOpen(true);
+  };
 
   const handleTabChange = (next: string) => {
     setActiveTab(next as PageTab);
@@ -204,6 +535,17 @@ export function BrokerSyncPage() {
     setKindFilter(next);
     setPendingPage(1);
     setSelectedIds(new Set());
+  };
+
+  const handlePendingProviderFilterChange = (next: string) => {
+    setPendingProviderFilter(next);
+    setPendingPage(1);
+    setSelectedIds(new Set());
+  };
+
+  const handleRunsProviderFilterChange = (next: string) => {
+    setRunsProviderFilter(next);
+    setRunsPage(1);
   };
 
   const handleErrorsOnlyChange = (checked: boolean) => {
@@ -254,9 +596,13 @@ export function BrokerSyncPage() {
     }
   };
 
-  const handleSyncNow = async () => {
+  const handleSyncNow = async (provider: BrokerProvider) => {
     try {
-      await triggerSyncMutation.mutateAsync({});
+      if (provider === 'FUTU') {
+        await triggerFutuSyncMutation.mutateAsync({});
+      } else {
+        await triggerIbkrSyncMutation.mutateAsync({});
+      }
       setRunsPage(1);
     } catch (err) {
       dialog.error(resolveBrokerSyncErrorMessage(err, t));
@@ -334,6 +680,13 @@ export function BrokerSyncPage() {
     : pendingQuery.data?.pagination.totalItems;
   const bulkBarVisible = activeTab === 'pending' && selectedItems.length > 0;
 
+  const editingReportTimezone = editingItem
+    ? (connectionByProvider.get(editingItem.provider)?.reportTimezone ??
+      (editingItem.provider === 'FUTU'
+        ? FUTU_DEFAULT_REPORT_TIMEZONE
+        : IBKR_DEFAULT_REPORT_TIMEZONE))
+    : IBKR_DEFAULT_REPORT_TIMEZONE;
+
   return (
     <div
       className={
@@ -358,67 +711,81 @@ export function BrokerSyncPage() {
         </AnnouncementBanner>
       )}
 
-      {isConnected && connection?.lastSyncStatus === 'TOKEN_EXPIRED' && (
-        <AnnouncementBanner
-          tone="danger"
-          toneLabel={t('a11y.bannerTone.danger')}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>{t('brokerSync.status.tokenExpiredBanner')}</span>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => setConnectionOpen(true)}
-            >
-              {t('brokerSync.actions.updateToken')}
-            </Button>
-          </div>
-        </AnnouncementBanner>
-      )}
-
-      {isConnected &&
-        connection?.lastSyncStatus === 'ERROR' &&
-        connection.lastSyncErrorCode && (
+      {connectedBrokers.map((conn) =>
+        conn.lastSyncStatus === 'TOKEN_EXPIRED' ? (
           <AnnouncementBanner
+            key={`expired-${conn.provider}`}
+            tone="danger"
+            toneLabel={t('a11y.bannerTone.danger')}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {t(
+                  conn.provider === 'FUTU'
+                    ? 'brokerSync.status.credentialsExpiredBanner'
+                    : 'brokerSync.status.tokenExpiredBanner',
+                  { broker: t(brokerNameKey(conn.provider)) },
+                )}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => openConnectionDialog(conn.provider)}
+              >
+                {t(
+                  conn.provider === 'FUTU'
+                    ? 'brokerSync.actions.updateCredentials'
+                    : 'brokerSync.actions.updateToken',
+                )}
+              </Button>
+            </div>
+          </AnnouncementBanner>
+        ) : conn.lastSyncStatus === 'ERROR' && conn.lastSyncErrorCode ? (
+          <AnnouncementBanner
+            key={`error-${conn.provider}`}
             tone="warning"
             toneLabel={t('a11y.bannerTone.warning')}
           >
             {t('brokerSync.status.errorBanner', {
-              reason: resolveBrokerSyncErrorCodeText(
-                connection.lastSyncErrorCode,
-                t,
-              ),
+              broker: t(brokerNameKey(conn.provider)),
+              reason: resolveBrokerSyncErrorCodeText(conn.lastSyncErrorCode, t),
             })}
           </AnnouncementBanner>
-        )}
-
-      {isConnected && runningRun && (
-        <AnnouncementBanner tone="info" toneLabel={t('a11y.bannerTone.info')}>
-          {t('brokerSync.status.runningBanner', {
-            from: runningRun.fromDate,
-            to: runningRun.toDate,
-          })}
-        </AnnouncementBanner>
+        ) : null,
       )}
 
-      {connectionQuery.isLoading && (
+      {runningRuns.map((run) => (
+        <AnnouncementBanner
+          key={`running-${run.id}`}
+          tone="info"
+          toneLabel={t('a11y.bannerTone.info')}
+        >
+          {t('brokerSync.status.runningBanner', {
+            broker: t(brokerNameKey(run.provider)),
+            from: run.fromDate,
+            to: run.toDate,
+          })}
+        </AnnouncementBanner>
+      ))}
+
+      {connectionsQuery.isLoading && (
         <Card className="p-6 flex items-center justify-center gap-2 text-sm text-fg-muted">
           <Loader2 className="w-4 h-4 animate-spin" />
           {t('common.loading')}
         </Card>
       )}
 
-      {connectionQuery.isError && !notConfigured && (
+      {connectionsQuery.isError && !notConfigured && (
         <ErrorState
-          code={errorReferenceCode(connectionQuery.error)}
-          onRetry={() => void connectionQuery.refetch()}
+          code={errorReferenceCode(connectionsQuery.error)}
+          onRetry={() => void connectionsQuery.refetch()}
         />
       )}
 
-      {!connectionQuery.isLoading &&
-        !connectionQuery.isError &&
-        !isConnected && (
+      {!connectionsQuery.isLoading &&
+        !connectionsQuery.isError &&
+        !hasAnyConnected && (
           <section
             aria-labelledby="broker-sync-connect-heading"
             className="space-y-3"
@@ -436,42 +803,15 @@ export function BrokerSyncPage() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              <button
-                type="button"
-                disabled={notConfigured}
-                onClick={() => setConnectionOpen(true)}
-                className="ds-card group flex flex-col justify-between gap-4 p-4 text-left transition-colors hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-              >
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <BrokerBadge provider="IBKR" size="lg" />
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold text-fg truncate">
-                          {t('brokerSync.brokers.ibkr.name')}
-                        </div>
-                        <div className="text-xs text-fg-muted truncate">
-                          {t('brokerSync.brokers.ibkr.method')}
-                        </div>
-                      </div>
-                    </div>
-                    <Pill variant="neutral" className="shrink-0">
-                      {t('brokerSync.brokers.readOnly')}
-                    </Pill>
-                  </div>
-                  <p className="text-xs text-fg-muted leading-relaxed">
-                    {t('brokerSync.brokers.ibkr.supported')}
-                  </p>
-                </div>
-
-                <div className="flex items-center justify-between pt-3 border-t border-border/60 text-xs font-medium text-primary">
-                  <span>{t('brokerSync.brokers.connectAction')}</span>
-                  <ChevronRight
-                    className="w-4 h-4 transition-transform group-hover:translate-x-0.5"
-                    aria-hidden
-                  />
-                </div>
-              </button>
+              {SUPPORTED_PROVIDERS.map((provider) => (
+                <BrokerPickerTile
+                  key={provider}
+                  provider={provider}
+                  disabled={notConfigured}
+                  compact={false}
+                  onClick={() => openConnectionDialog(provider)}
+                />
+              ))}
 
               <div className="rounded-xl border border-dashed border-border bg-surface-sunken/30 p-4 flex flex-col justify-between gap-4">
                 <div className="space-y-3">
@@ -497,133 +837,68 @@ export function BrokerSyncPage() {
           </section>
         )}
 
-      {isConnected && connection && (
+      {hasAnyConnected && (
         <>
           <section
             aria-label={t('brokerSync.brokers.connectedTitle')}
             className="space-y-3"
           >
-            <Card className="p-4 space-y-3">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-3 min-w-0">
-                  <BrokerBadge provider="IBKR" size="md" />
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold text-fg">
-                        {t('brokerSync.brokers.ibkr.name')}
-                      </span>
-                      {connection.lastSyncStatus === 'TOKEN_EXPIRED' ? (
-                        <Pill variant="destructive">
-                          {t('brokerSync.status.tokenExpired')}
-                        </Pill>
-                      ) : connection.lastSyncStatus === 'ERROR' ? (
-                        <Pill variant="warning">
-                          {t('brokerSync.status.error')}
-                        </Pill>
-                      ) : (
-                        <Pill variant="success">
-                          {t('brokerSync.status.ok')}
-                        </Pill>
-                      )}
-                      {connection.tokenLast4 && (
-                        <span className="text-xs font-mono text-fg-muted">
-                          {t('brokerSync.status.tokenMasked', {
-                            last4: connection.tokenLast4,
-                          })}
-                        </span>
-                      )}
+            {connectedBrokers.map((conn) => (
+              <ConnectedBrokerCard
+                key={conn.provider}
+                connection={conn}
+                userTimezone={userTimezone}
+                notConfigured={notConfigured}
+                isTriggering={
+                  conn.provider === 'FUTU'
+                    ? triggerFutuSyncMutation.isPending
+                    : triggerIbkrSyncMutation.isPending
+                }
+                isRunning={runningByProvider[conn.provider] !== null}
+                onSyncNow={() => void handleSyncNow(conn.provider)}
+                onOpenBulkSync={() => openBulkSyncDialog(conn.provider)}
+                onOpenSettings={() => openConnectionDialog(conn.provider)}
+              />
+            ))}
+          </section>
+
+          {unconnectedProviders.length > 0 && (
+            <section
+              aria-labelledby="broker-sync-add-another-heading"
+              className="space-y-2.5"
+            >
+              <h2
+                id="broker-sync-add-another-heading"
+                className="text-xs font-semibold uppercase tracking-wide text-fg-muted"
+              >
+                {t('brokerSync.brokers.addAnotherTitle')}
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {unconnectedProviders.map((provider) => (
+                  <BrokerPickerTile
+                    key={provider}
+                    provider={provider}
+                    disabled={notConfigured}
+                    compact
+                    onClick={() => openConnectionDialog(provider)}
+                  />
+                ))}
+                <div className="rounded-xl border border-dashed border-border bg-surface-sunken/30 p-4 flex items-center gap-3">
+                  <span className="w-10 h-10 rounded-xl bg-surface-sunken border border-border/60 inline-flex items-center justify-center shrink-0 text-fg-muted">
+                    <Plus className="w-4 h-4" aria-hidden />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-fg">
+                      {t('brokerSync.brokers.moreTitle')}
                     </div>
                     <div className="text-xs text-fg-muted">
-                      {t('brokerSync.brokers.ibkr.method')}
+                      {t('brokerSync.brokers.comingSoon')}
                     </div>
                   </div>
                 </div>
-
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={
-                      notConfigured ||
-                      triggerSyncMutation.isPending ||
-                      runningRun !== null
-                    }
-                    onClick={() => void handleSyncNow()}
-                  >
-                    {triggerSyncMutation.isPending || runningRun !== null ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <RefreshCw className="w-4 h-4" />
-                    )}
-                    {triggerSyncMutation.isPending || runningRun !== null
-                      ? t('brokerSync.actions.syncing')
-                      : t('brokerSync.actions.syncNow')}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={notConfigured || runningRun !== null}
-                    onClick={() => setBulkSyncOpen(true)}
-                  >
-                    <CalendarRange className="w-4 h-4" />
-                    {t('brokerSync.actions.importRange')}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="icon"
-                    disabled={notConfigured}
-                    onClick={() => setConnectionOpen(true)}
-                    aria-label={t('brokerSync.actions.settings')}
-                    title={t('brokerSync.actions.settings')}
-                  >
-                    <Settings className="w-4 h-4" />
-                  </Button>
-                </div>
               </div>
-
-              <div className="border-t border-border/70 pt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-fg-muted">
-                <span>
-                  {t('brokerSync.status.queryId')}:{' '}
-                  <strong className="font-mono text-fg">
-                    {connection.flexQueryId ?? '—'}
-                  </strong>
-                </span>
-                <span>
-                  {t('brokerSync.status.timezone')}:{' '}
-                  <strong className="text-fg">
-                    {connection.reportTimezone}
-                  </strong>
-                </span>
-                <span>
-                  {t('brokerSync.status.autoSync')}:{' '}
-                  <strong className="text-fg">
-                    {t(
-                      connection.autoSyncEnabled
-                        ? 'brokerSync.status.autoSyncOn'
-                        : 'brokerSync.status.autoSyncOff',
-                    )}
-                  </strong>
-                </span>
-                <span>
-                  {t('brokerSync.status.lastSynced')}:{' '}
-                  <strong className="text-fg">
-                    {connection.lastSyncedAt
-                      ? formatDateTime(connection.lastSyncedAt, userTimezone)
-                      : t('brokerSync.status.neverSynced')}
-                  </strong>
-                </span>
-                {connection.lastSyncCursorDate && (
-                  <span>
-                    {t('brokerSync.status.cursorDate')}:{' '}
-                    <strong className="text-fg tabular-nums">
-                      {connection.lastSyncCursorDate}
-                    </strong>
-                  </span>
-                )}
-              </div>
-            </Card>
-          </section>
+            </section>
+          )}
 
           <Tabs
             value={activeTab}
@@ -656,6 +931,31 @@ export function BrokerSyncPage() {
               <div className="flex flex-wrap items-center gap-3">
                 <div className="w-44">
                   <Select
+                    value={pendingProviderFilter}
+                    onValueChange={handlePendingProviderFilterChange}
+                  >
+                    <SelectTrigger
+                      size="sm"
+                      aria-label={t('brokerSync.filters.providerLabel')}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL_FILTER}>
+                        {t('brokerSync.filters.allProviders')}
+                      </SelectItem>
+                      <SelectItem value="IBKR">
+                        {t('brokerSync.brokers.ibkr.name')}
+                      </SelectItem>
+                      <SelectItem value="FUTU">
+                        {t('brokerSync.brokers.futu.name')}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="w-44">
+                  <Select
                     value={kindFilter}
                     onValueChange={handleKindFilterChange}
                   >
@@ -666,7 +966,7 @@ export function BrokerSyncPage() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value={ALL_KINDS}>
+                      <SelectItem value={ALL_FILTER}>
                         {t('brokerSync.filters.allKinds')}
                       </SelectItem>
                       <SelectItem value="TRADE">
@@ -759,6 +1059,33 @@ export function BrokerSyncPage() {
             </TabsContent>
 
             <TabsContent value="history" className="space-y-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="w-44">
+                  <Select
+                    value={runsProviderFilter}
+                    onValueChange={handleRunsProviderFilterChange}
+                  >
+                    <SelectTrigger
+                      size="sm"
+                      aria-label={t('brokerSync.filters.providerLabel')}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL_FILTER}>
+                        {t('brokerSync.filters.allProviders')}
+                      </SelectItem>
+                      <SelectItem value="IBKR">
+                        {t('brokerSync.brokers.ibkr.name')}
+                      </SelectItem>
+                      <SelectItem value="FUTU">
+                        {t('brokerSync.brokers.futu.name')}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
               {runsQuery.isLoading ? (
                 <Card className="p-8 flex items-center justify-center gap-2 text-sm text-fg-muted">
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -785,6 +1112,7 @@ export function BrokerSyncPage() {
                         <table className="ds-table w-full">
                           <thead>
                             <tr>
+                              <th>{t('brokerSync.columns.broker')}</th>
                               <th>{t('brokerSync.runs.started')}</th>
                               <th>{t('brokerSync.runs.trigger')}</th>
                               <th>{t('brokerSync.runs.range')}</th>
@@ -806,8 +1134,23 @@ export function BrokerSyncPage() {
                               const breakdownText = formatUnsupportedBreakdown(
                                 run.unsupportedBreakdown,
                               );
+                              const runBrokerName = t(
+                                brokerNameKey(run.provider),
+                              );
                               return (
                                 <tr key={run.id}>
+                                  <td>
+                                    <span
+                                      title={runBrokerName}
+                                      aria-label={runBrokerName}
+                                      className="inline-flex"
+                                    >
+                                      <BrokerBadge
+                                        provider={run.provider}
+                                        size="sm"
+                                      />
+                                    </span>
+                                  </td>
                                   <td className="whitespace-nowrap text-xs text-fg-muted tabular-nums">
                                     {formatDateTime(
                                       run.createdAt,
@@ -880,9 +1223,12 @@ export function BrokerSyncPage() {
                       return (
                         <Card key={run.id} className="space-y-2 p-3.5">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-semibold text-fg">
-                              {t(`brokerSync.runs.triggers.${run.trigger}`)}
-                            </span>
+                            <div className="flex items-center gap-2 min-w-0">
+                              <BrokerBadge provider={run.provider} size="sm" />
+                              <span className="text-sm font-semibold text-fg truncate">
+                                {t(`brokerSync.runs.triggers.${run.trigger}`)}
+                              </span>
+                            </div>
                             <Pill variant={statusPillVariant(run.status)}>
                               {t(`brokerSync.runs.statuses.${run.status}`)}
                             </Pill>
@@ -1069,17 +1415,24 @@ export function BrokerSyncPage() {
       </AnimatePresence>
 
       <IbkrConnectionDialog
-        open={connectionOpen}
-        onOpenChange={setConnectionOpen}
-        connection={connection}
+        open={ibkrDialogOpen}
+        onOpenChange={setIbkrDialogOpen}
+        connection={ibkrConnection}
+      />
+
+      <FutuConnectionDialog
+        open={futuDialogOpen}
+        onOpenChange={setFutuDialogOpen}
+        connection={futuConnection}
       />
 
       <BulkSyncDialog
         open={bulkSyncOpen}
         onOpenChange={setBulkSyncOpen}
-        runs={runs}
-        latestRun={latestRun}
-        hasRunningRun={runningRun !== null}
+        provider={bulkSyncProvider}
+        runs={[...recentRuns, ...runs]}
+        latestRun={recentRuns[0] ?? null}
+        hasRunningRun={runningByProvider[bulkSyncProvider] !== null}
         onStarted={() => setRunsPage(1)}
       />
 
@@ -1090,11 +1443,9 @@ export function BrokerSyncPage() {
         }}
         item={editingItem}
         userTimezone={userTimezone}
-        reportTimezone={
-          connection?.reportTimezone ?? IBKR_DEFAULT_REPORT_TIMEZONE
-        }
+        reportTimezone={editingReportTimezone}
         tags={tags}
-        stockPositions={stockPositions}
+        positions={positionOptions}
         onApproved={(approvedId) => {
           setSelectedIds((prev) => {
             if (!prev.has(approvedId)) return prev;

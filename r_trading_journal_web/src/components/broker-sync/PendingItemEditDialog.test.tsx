@@ -59,8 +59,18 @@ const POS_AAPL_USD: TargetPositionOption = {
   id: '11111111-1111-4111-8111-111111111111',
   ticker: 'AAPL',
   currency: 'USD',
+  assetType: 'STOCK',
   isOpen: true,
   canonicalSymbol: 'AAPL',
+};
+
+const POS_BTC_USD: TargetPositionOption = {
+  id: '77777777-7777-4777-8777-777777777777',
+  ticker: 'BTC',
+  currency: 'USD',
+  assetType: 'CRYPTO',
+  isOpen: true,
+  canonicalSymbol: 'BTC',
 };
 
 const baseTradeDraft: StagedTradeDraft = {
@@ -83,6 +93,7 @@ const baseTradeDraft: StagedTradeDraft = {
 const baseTradeItem: BrokerPendingItem = {
   id: '22222222-2222-4222-8222-222222222222',
   connectionId: '33333333-3333-4333-8333-333333333333',
+  provider: 'IBKR',
   syncRunId: '44444444-4444-4444-8444-444444444444',
   externalId: 'ibkr:order:100',
   recordKind: 'TRADE',
@@ -390,7 +401,7 @@ describe('PendingItemEditDialog', () => {
         userTimezone="UTC"
         reportTimezone="America/New_York"
         tags={[]}
-        stockPositions={[POS_AAPL_USD]}
+        positions={[POS_AAPL_USD]}
       />,
     );
 
@@ -441,7 +452,7 @@ describe('PendingItemEditDialog', () => {
         userTimezone="UTC"
         reportTimezone="America/New_York"
         tags={[]}
-        stockPositions={[POS_AAPL_USD]}
+        positions={[POS_AAPL_USD]}
       />,
     );
 
@@ -484,7 +495,7 @@ describe('PendingItemEditDialog', () => {
         userTimezone="UTC"
         reportTimezone="America/New_York"
         tags={[]}
-        stockPositions={[POS_AAPL_USD]}
+        positions={[POS_AAPL_USD]}
       />,
     );
 
@@ -511,7 +522,7 @@ describe('PendingItemEditDialog', () => {
         userTimezone="UTC"
         reportTimezone="America/New_York"
         tags={[]}
-        stockPositions={[POS_AAPL_USD]}
+        positions={[POS_AAPL_USD]}
       />,
     );
 
@@ -548,7 +559,7 @@ describe('PendingItemEditDialog', () => {
         userTimezone="UTC"
         reportTimezone="America/New_York"
         tags={[]}
-        stockPositions={[POS_AAPL_USD]}
+        positions={[POS_AAPL_USD]}
       />,
     );
 
@@ -567,5 +578,124 @@ describe('PendingItemEditDialog', () => {
     });
     expect(approveMutateAsync).toHaveBeenCalledWith([baseTradeItem.id]);
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('sends draft.currency even when unchanged to confirm CURRENCY_UNCONFIRMED Futu cash logs and hides IBKR reset button', async () => {
+    const futuCashlog: BrokerPendingItem = {
+      ...baseTradeItem,
+      id: '88888888-8888-4888-8888-888888888888',
+      provider: 'FUTU',
+      recordKind: 'CASHFLOW',
+      externalId: 'futu:cash:1',
+      rawPayload: {
+        transaction_name: 'Cash Deposit',
+        cash_change: '10000',
+        created_time: '12/20/2026 10:00:00',
+      },
+      draftPayload: {
+        recordKind: 'CASHFLOW',
+        date: '2026-12-20T02:00:00.000Z',
+        type: 'DEPOSIT',
+        amount: '10000',
+        currency: 'HKD',
+        symbol: null,
+        description: 'Cash Deposit',
+        remarks: null,
+        tags: [],
+      },
+      targetMode: null,
+      targetPositionId: null,
+      validationErrors: ['CURRENCY_UNCONFIRMED'],
+    };
+
+    expect(
+      buildPendingUpdatePayload(
+        futuCashlog,
+        initialFormValuesFromItem(futuCashlog),
+      ),
+    ).toEqual({
+      draft: { currency: 'HKD' },
+    });
+
+    updateMutateAsync.mockResolvedValue({
+      ...futuCashlog,
+      validationErrors: [],
+    });
+
+    const onOpenChange = vi.fn();
+    render(
+      <PendingItemEditDialog
+        open
+        onOpenChange={onOpenChange}
+        item={futuCashlog}
+        userTimezone="UTC"
+        reportTimezone="Asia/Hong_Kong"
+        tags={[]}
+        positions={[POS_AAPL_USD, POS_BTC_USD]}
+      />,
+    );
+
+    expect(
+      screen.getByText('brokerSync.editDialog.currencyUnconfirmedHint'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'brokerSync.actions.resetToIbkr' }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'brokerSync.actions.saveDraft' }),
+    );
+
+    await waitFor(() => expect(updateMutateAsync).toHaveBeenCalledTimes(1));
+    expect(updateMutateAsync).toHaveBeenCalledWith({
+      id: futuCashlog.id,
+      input: {
+        draft: { currency: 'HKD' },
+      },
+    });
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('filters target positions to CRYPTO for Futu crypto trades and hides IBKR reset button', () => {
+    const futuCryptoTrade: BrokerPendingItem = {
+      ...baseTradeItem,
+      id: '99999999-9999-4999-8999-999999999999',
+      provider: 'FUTU',
+      externalId: 'futu:crypto:fill:1',
+      rawPayload: {
+        fill_id: '1',
+        symbol: 'BTCUSD',
+        side: 'BUY',
+      },
+      draftPayload: {
+        ...baseTradeDraft,
+        assetType: 'CRYPTO',
+        symbol: 'BTC',
+        currency: 'USD',
+      },
+      targetMode: 'EXISTING_POSITION',
+      targetPositionId: POS_BTC_USD.id,
+      validationErrors: [],
+    };
+
+    render(
+      <PendingItemEditDialog
+        open
+        onOpenChange={vi.fn()}
+        item={futuCryptoTrade}
+        userTimezone="UTC"
+        reportTimezone="Asia/Hong_Kong"
+        tags={[]}
+        positions={[POS_AAPL_USD, POS_BTC_USD]}
+      />,
+    );
+
+    expect(
+      screen.queryByRole('button', { name: 'brokerSync.actions.resetToIbkr' }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(document.getElementById('bs-target') as HTMLElement);
+    expect(screen.getByRole('option', { name: /BTC/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /AAPL/ })).toBeNull();
   });
 });

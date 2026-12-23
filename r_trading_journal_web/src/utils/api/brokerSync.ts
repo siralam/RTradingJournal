@@ -3,6 +3,13 @@ import { apiClient, type PaginatedResponse } from './client';
 export const IBKR_DEFAULT_REPORT_TIMEZONE = 'America/New_York';
 export const IBKR_FLEX_MAX_CHUNK_DAYS = 365;
 export const IBKR_MAX_BULK_YEARS = 5;
+export const FUTU_DEFAULT_REPORT_TIMEZONE = 'Asia/Hong_Kong';
+export const FUTU_DEFAULT_CASH_LOG_CURRENCY = 'HKD';
+export const FUTU_MAX_CHUNK_DAYS = 90;
+export const FUTU_MAX_BULK_YEARS = 5;
+export const FUTU_APP_KEY_MIN_LENGTH = 8;
+export const FUTU_APP_KEY_MAX_LENGTH = 128;
+export const FUTU_PRIVATE_KEY_MAX_LENGTH = 8192;
 export const BROKER_FLEX_TOKEN_MIN_LENGTH = 16;
 export const BROKER_FLEX_TOKEN_MAX_LENGTH = 256;
 export const BROKER_FLEX_QUERY_ID_MAX_LENGTH = 64;
@@ -10,7 +17,7 @@ export const BROKER_PENDING_REMARKS_MAX_LENGTH = 500;
 export const BROKER_PENDING_TAGS_MAX_COUNT = 20;
 export const BROKER_BATCH_IDS_MAX_COUNT = 200;
 
-export type BrokerProvider = 'IBKR';
+export type BrokerProvider = 'IBKR' | 'FUTU';
 export type BrokerConnectionStatus = 'OK' | 'TOKEN_EXPIRED' | 'ERROR';
 export type BrokerSyncTrigger = 'SCHEDULED' | 'MANUAL' | 'BULK_PERIOD';
 export type BrokerSyncRunStatus = 'RUNNING' | 'COMPLETED' | 'FAILED';
@@ -25,8 +32,10 @@ export type BrokerCashflowType = 'DEPOSIT' | 'WITHDRAWAL' | 'COST' | 'PROFIT';
 
 export type BrokerValidationErrorCode =
   | 'INVALID_STOCK_SYMBOL'
+  | 'INVALID_CRYPTO_SYMBOL'
   | 'STOCK_CURRENCY_MISMATCH'
   | 'UNSUPPORTED_CURRENCY'
+  | 'CURRENCY_UNCONFIRMED'
   | 'FUTURE_DATE'
   | 'TARGET_POSITION_REQUIRED'
   | 'TARGET_POSITION_GONE'
@@ -55,6 +64,9 @@ export type BrokerSyncErrorCode =
   | 'TARGET_POSITION_GONE'
   | 'TOKEN_EXPIRED'
   | 'INVALID_QUERY_ID'
+  | 'INSUFFICIENT_PERMISSION'
+  | 'INVALID_PRIVATE_KEY'
+  | 'NO_AUTHORIZED_ACCOUNTS'
   | 'RATE_LIMITED'
   | 'UPSTREAM_UNAVAILABLE'
   | 'RESPONSE_TOO_LARGE'
@@ -62,6 +74,7 @@ export type BrokerSyncErrorCode =
 
 export interface StagedTradeDraft {
   recordKind: 'TRADE';
+  assetType?: 'STOCK' | 'CRYPTO';
   date: string;
   symbol: string;
   listingExchange: string | null;
@@ -119,9 +132,52 @@ export type StagedBrokerDraft =
   | StagedCashflowDraft
   | StagedFxConversionDraft;
 
-export type IbkrRawPayload =
+export type BrokerRawPayload =
   | Record<string, string>
   | { fills: Record<string, string>[] };
+
+export type IbkrRawPayload = BrokerRawPayload;
+
+export interface FutuAuthorizedAccount {
+  accountId: string;
+  displayName: string;
+  securityFirm: string;
+  enableMarkets: number[];
+  accType: string;
+  isCrypto: boolean;
+}
+
+export interface FutuProviderConfig {
+  publicKeyPem: string | null;
+  authorizedAccounts: FutuAuthorizedAccount[];
+  selectedAccountIds: string[];
+  defaultCashLogCurrency: string;
+}
+
+export interface GenerateFutuKeyPairResponse {
+  publicKeyPem: string;
+  privateKeyPem: string;
+}
+
+export interface UpsertFutuConnectionInput {
+  appKey?: string;
+  privateKeyPem?: string;
+  selectedAccountIds?: string[];
+  defaultCashLogCurrency?: string;
+  reportTimezone?: string;
+  autoSyncEnabled?: boolean;
+}
+
+export interface TestFutuConnectionInput {
+  appKey?: string;
+  privateKeyPem?: string;
+  selectedAccountIds?: string[];
+}
+
+export interface TestFutuConnectionResponse {
+  ok: boolean;
+  accounts: FutuAuthorizedAccount[];
+}
 
 export interface BrokerConnection {
   connected: boolean;
@@ -134,6 +190,7 @@ export interface BrokerConnection {
   lastSyncCursorDate: string | null;
   lastSyncStatus: BrokerConnectionStatus | null;
   lastSyncErrorCode: string | null;
+  providerConfig: FutuProviderConfig | null;
   createdAt: string | null;
   updatedAt: string | null;
 }
@@ -162,6 +219,7 @@ export interface TriggerBrokerSyncInput {
 export interface BrokerSyncRun {
   id: string;
   connectionId: string;
+  provider: BrokerProvider;
   trigger: BrokerSyncTrigger;
   fromDate: string;
   toDate: string;
@@ -178,11 +236,12 @@ export interface BrokerSyncRun {
 export interface BrokerPendingItem {
   id: string;
   connectionId: string;
+  provider: BrokerProvider;
   syncRunId: string | null;
   externalId: string;
   recordKind: BrokerPendingRecordKind;
   status: BrokerPendingItemStatus;
-  rawPayload: IbkrRawPayload;
+  rawPayload: BrokerRawPayload;
   draftPayload: StagedBrokerDraft;
   targetMode: BrokerTargetMode | null;
   targetPositionId: string | null;
@@ -196,11 +255,13 @@ export interface BrokerPendingItem {
 }
 
 export interface ListBrokerSyncRunsQuery {
+  provider?: BrokerProvider;
   page?: number;
   pageSize?: number;
 }
 
 export interface ListBrokerPendingItemsQuery {
+  provider?: BrokerProvider;
   status?: BrokerPendingItemStatus;
   recordKind?: BrokerPendingRecordKind;
   syncRunId?: string;
@@ -244,6 +305,10 @@ export interface DismissBrokerPendingItemsResponse {
   dismissedCount: number;
 }
 
+export function getBrokerConnections(): Promise<BrokerConnection[]> {
+  return apiClient<BrokerConnection[]>('/broker-sync/connections');
+}
+
 export function getIbkrConnection(): Promise<BrokerConnection> {
   return apiClient<BrokerConnection>('/broker-sync/connections/ibkr');
 }
@@ -275,10 +340,59 @@ export function deleteIbkrConnection(): Promise<void> {
   });
 }
 
+export function getFutuConnection(): Promise<BrokerConnection> {
+  return apiClient<BrokerConnection>('/broker-sync/connections/futu');
+}
+
+export function generateFutuKeyPair(): Promise<GenerateFutuKeyPairResponse> {
+  return apiClient<GenerateFutuKeyPairResponse>(
+    '/broker-sync/connections/futu/generate-keypair',
+    {
+      method: 'POST',
+    },
+  );
+}
+
+export function upsertFutuConnection(
+  input: UpsertFutuConnectionInput,
+): Promise<BrokerConnection> {
+  return apiClient<BrokerConnection>('/broker-sync/connections/futu', {
+    method: 'PUT',
+    body: input,
+  });
+}
+
+export function testFutuConnection(
+  input: TestFutuConnectionInput,
+): Promise<TestFutuConnectionResponse> {
+  return apiClient<TestFutuConnectionResponse>(
+    '/broker-sync/connections/futu/test',
+    {
+      method: 'POST',
+      body: input,
+    },
+  );
+}
+
+export function deleteFutuConnection(): Promise<void> {
+  return apiClient<void>('/broker-sync/connections/futu', {
+    method: 'DELETE',
+  });
+}
+
 export function triggerIbkrSync(
   input: TriggerBrokerSyncInput = {},
 ): Promise<BrokerSyncRun> {
   return apiClient<BrokerSyncRun>('/broker-sync/ibkr/sync', {
+    method: 'POST',
+    body: input,
+  });
+}
+
+export function triggerFutuSync(
+  input: TriggerBrokerSyncInput = {},
+): Promise<BrokerSyncRun> {
+  return apiClient<BrokerSyncRun>('/broker-sync/futu/sync', {
     method: 'POST',
     body: input,
   });
@@ -289,6 +403,7 @@ export function getBrokerSyncRuns(
 ): Promise<PaginatedResponse<BrokerSyncRun>> {
   return apiClient<PaginatedResponse<BrokerSyncRun>>('/broker-sync/runs', {
     params: {
+      ...(query.provider ? { provider: query.provider } : {}),
       ...(query.page !== undefined ? { page: query.page } : {}),
       ...(query.pageSize !== undefined ? { pageSize: query.pageSize } : {}),
     },
@@ -302,6 +417,7 @@ export function getBrokerPendingItems(
     '/broker-sync/pending',
     {
       params: {
+        ...(query.provider ? { provider: query.provider } : {}),
         ...(query.status ? { status: query.status } : {}),
         ...(query.recordKind ? { recordKind: query.recordKind } : {}),
         ...(query.syncRunId ? { syncRunId: query.syncRunId } : {}),

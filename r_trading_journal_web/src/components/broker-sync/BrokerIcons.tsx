@@ -1,19 +1,21 @@
 import { useId } from 'react';
 import { cn } from '@/components/ds-primitives/utils';
 
-export type BrokerProviderId = 'IBKR';
+export type BrokerProviderId = 'IBKR' | 'FUTU';
 
-export interface IbkrMarkProps {
+export interface BrokerMarkProps {
   size?: number;
   className?: string;
 }
+
+export type IbkrMarkProps = BrokerMarkProps;
 
 /**
  * Official Interactive Brokers geometric brand mark.
  * Uses raw brand hex values rather than semantic theme tokens so the logo
  * stays true to IBKR's identity and unaffected by user price-direction colors.
  */
-export function IbkrMark({ size = 24, className }: IbkrMarkProps) {
+export function IbkrMark({ size = 24, className }: BrokerMarkProps) {
   const uid = useId();
   const gradId = `ibkr-grad-${uid}`;
   return (
@@ -50,6 +52,29 @@ export function IbkrMark({ size = 24, className }: IbkrMarkProps) {
   );
 }
 
+/**
+ * Futu brand mark using raw brand hex so it stays unaffected by theme/price colors.
+ */
+export function FutuMark({ size = 24, className }: BrokerMarkProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 64 64"
+      fill="none"
+      aria-hidden="true"
+      className={className}
+    >
+      <rect x="4" y="4" width="56" height="56" rx="14" fill="#FF6900" />
+      <path
+        d="M17 17h11l5 10 5-10h11l-7 13c1 8-4 17-9 19-5-2-10-11-9-19l-7-13Z"
+        fill="#FFFFFF"
+      />
+      <path d="M27 32h10c0 4-2 8-5 10-3-2-5-6-5-10Z" fill="#FF6900" />
+    </svg>
+  );
+}
+
 const BADGE_SIZE_CLASSES: Record<'sm' | 'md' | 'lg', string> = {
   sm: 'w-8 h-8 rounded-lg',
   md: 'w-10 h-10 rounded-xl',
@@ -82,6 +107,7 @@ export function BrokerBadge({
       )}
     >
       {provider === 'IBKR' && <IbkrMark size={MARK_SIZES[size]} />}
+      {provider === 'FUTU' && <FutuMark size={MARK_SIZES[size]} />}
     </span>
   );
 }

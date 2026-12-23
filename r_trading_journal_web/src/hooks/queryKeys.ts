@@ -137,12 +137,14 @@ export const queryKeys = {
   },
   brokerSync: {
     all: ['brokerSync'] as const,
+    connections: ['brokerSync', 'connections'] as const,
     connection: ['brokerSync', 'connection'] as const,
     runsAll: ['brokerSync', 'runs'] as const,
-    runs: (params?: { page?: number; pageSize?: number }) =>
+    runs: (params?: { provider?: string; page?: number; pageSize?: number }) =>
       ['brokerSync', 'runs', params ?? {}] as const,
     pendingAll: ['brokerSync', 'pending'] as const,
     pending: (params?: {
+      provider?: string;
       status?: string;
       recordKind?: string;
       syncRunId?: string;

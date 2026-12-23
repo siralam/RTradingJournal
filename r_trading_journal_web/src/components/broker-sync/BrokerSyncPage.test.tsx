@@ -2,9 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Inbox } from 'lucide-react';
-import type { BrokerConnection } from '../../utils/api';
+import type { BrokerConnection, BrokerSyncRun } from '../../utils/api';
 
-const mockUseIbkrConnection = vi.fn();
+const mockUseBrokerConnections = vi.fn();
+const mockUseBrokerSyncRuns = vi.fn();
 const mockEmptyPagination = {
   page: 1,
   pageSize: 25,
@@ -15,6 +16,7 @@ const mockEmptyPagination = {
 vi.mock('../../hooks', () => ({
   queryKeys: {
     brokerSync: {
+      connections: ['brokerSync', 'connections'],
       connection: ['brokerSync', 'connection'],
       pendingAll: ['brokerSync', 'pending'],
       runsAll: ['brokerSync', 'runs'],
@@ -23,14 +25,8 @@ vi.mock('../../hooks', () => ({
       all: ['notifications'],
     },
   },
-  useIbkrConnection: () => mockUseIbkrConnection(),
-  useBrokerLatestRun: () => ({ data: { data: [] }, isLoading: false }),
-  useBrokerSyncRuns: () => ({
-    data: { data: [], pagination: mockEmptyPagination },
-    isLoading: false,
-    isError: false,
-    isFetching: false,
-  }),
+  useBrokerConnections: () => mockUseBrokerConnections(),
+  useBrokerSyncRuns: (query: unknown) => mockUseBrokerSyncRuns(query),
   useBrokerPendingItems: () => ({
     data: { data: [], pagination: mockEmptyPagination },
     isLoading: false,
@@ -42,6 +38,8 @@ vi.mock('../../hooks', () => ({
   useClosedPositions: () => ({ data: { data: [] } }),
   useUserTimezone: () => 'UTC',
   useTriggerIbkrSync: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useTriggerFutuSync: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useTriggerBrokerSync: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useApproveBrokerPendingItems: () => ({
     mutateAsync: vi.fn(),
     isPending: false,
@@ -57,6 +55,10 @@ vi.mock('../../hooks', () => ({
   useUpsertIbkrConnection: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useTestIbkrConnection: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useDeleteIbkrConnection: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useGenerateFutuKeyPair: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpsertFutuConnection: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useTestFutuConnection: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useDeleteFutuConnection: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
 vi.mock('../DialogProvider', () => ({
@@ -84,7 +86,7 @@ function renderWithQueryClient(ui: React.ReactElement) {
   );
 }
 
-const disconnectedFixture: BrokerConnection = {
+const disconnectedIbkrFixture: BrokerConnection = {
   connected: false,
   provider: 'IBKR',
   flexQueryId: null,
@@ -95,11 +97,28 @@ const disconnectedFixture: BrokerConnection = {
   lastSyncCursorDate: null,
   lastSyncStatus: null,
   lastSyncErrorCode: null,
+  providerConfig: null,
   createdAt: null,
   updatedAt: null,
 };
 
-const connectedFixture: BrokerConnection = {
+const disconnectedFutuFixture: BrokerConnection = {
+  connected: false,
+  provider: 'FUTU',
+  flexQueryId: null,
+  reportTimezone: 'Asia/Hong_Kong',
+  tokenLast4: null,
+  autoSyncEnabled: false,
+  lastSyncedAt: null,
+  lastSyncCursorDate: null,
+  lastSyncStatus: null,
+  lastSyncErrorCode: null,
+  providerConfig: null,
+  createdAt: null,
+  updatedAt: null,
+};
+
+const connectedIbkrFixture: BrokerConnection = {
   connected: true,
   provider: 'IBKR',
   flexQueryId: '123456',
@@ -110,8 +129,39 @@ const connectedFixture: BrokerConnection = {
   lastSyncCursorDate: null,
   lastSyncStatus: 'OK',
   lastSyncErrorCode: null,
+  providerConfig: null,
   createdAt: '2026-12-01T00:00:00.000Z',
   updatedAt: '2026-12-01T00:00:00.000Z',
+};
+
+const connectedFutuFixture: BrokerConnection = {
+  connected: true,
+  provider: 'FUTU',
+  flexQueryId: null,
+  reportTimezone: 'Asia/Hong_Kong',
+  tokenLast4: '4321',
+  autoSyncEnabled: true,
+  lastSyncedAt: null,
+  lastSyncCursorDate: null,
+  lastSyncStatus: 'OK',
+  lastSyncErrorCode: null,
+  providerConfig: {
+    publicKeyPem: '-----BEGIN PUBLIC KEY-----\nTEST\n-----END PUBLIC KEY-----',
+    authorizedAccounts: [
+      {
+        accountId: '281756455988247916',
+        displayName: 'HK Margin',
+        securityFirm: 'FUTU_HK',
+        enableMarkets: [1, 2],
+        accType: 'MARGIN',
+        isCrypto: false,
+      },
+    ],
+    selectedAccountIds: ['281756455988247916'],
+    defaultCashLogCurrency: 'HKD',
+  },
+  createdAt: '2026-12-02T00:00:00.000Z',
+  updatedAt: '2026-12-02T00:00:00.000Z',
 };
 
 describe('EmptyState icon opacity', () => {
@@ -129,11 +179,17 @@ describe('EmptyState icon opacity', () => {
 describe('BrokerSyncPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockUseBrokerSyncRuns.mockReturnValue({
+      data: { data: [], pagination: mockEmptyPagination },
+      isLoading: false,
+      isError: false,
+      isFetching: false,
+    });
   });
 
-  it('renders broker picker with IBKR mark and opens connection dialog on click when disconnected', () => {
-    mockUseIbkrConnection.mockReturnValue({
-      data: { connected: false },
+  it('renders broker picker with IBKR and Futu marks when disconnected', () => {
+    mockUseBrokerConnections.mockReturnValue({
+      data: [disconnectedIbkrFixture, disconnectedFutuFixture],
       isLoading: false,
       isError: false,
       error: null,
@@ -144,13 +200,14 @@ describe('BrokerSyncPage', () => {
     const ibkrTile = screen.getByRole('button', {
       name: /brokerSync\.brokers\.ibkr\.name/,
     });
+    const futuTile = screen.getByRole('button', {
+      name: /brokerSync\.brokers\.futu\.name/,
+    });
     expect(ibkrTile.querySelector('svg')).not.toBeNull();
+    expect(futuTile.querySelector('svg')).not.toBeNull();
     expect(
       screen.getByText('brokerSync.brokers.moreTitle'),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByText('brokerSync.actions.connect'),
-    ).not.toBeInTheDocument();
 
     fireEvent.click(ibkrTile);
     expect(
@@ -158,9 +215,9 @@ describe('BrokerSyncPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('renders connected IBKR card with brand mark, status pill, and per-broker actions', () => {
-    mockUseIbkrConnection.mockReturnValue({
-      data: connectedFixture,
+  it('opens Futu dialog from Add another broker section when only IBKR is connected', () => {
+    mockUseBrokerConnections.mockReturnValue({
+      data: [connectedIbkrFixture, disconnectedFutuFixture],
       isLoading: false,
       isError: false,
       error: null,
@@ -172,16 +229,67 @@ describe('BrokerSyncPage', () => {
       name: 'brokerSync.brokers.connectedTitle',
     });
     expect(connectedSection.querySelector('svg')).not.toBeNull();
-    expect(screen.getByText('brokerSync.status.ok')).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'brokerSync.actions.syncNow' }),
+      screen.getByText('brokerSync.brokers.addAnotherTitle'),
+    ).toBeInTheDocument();
+
+    const futuTile = screen.getByRole('button', {
+      name: /brokerSync\.brokers\.futu\.name/,
+    });
+    fireEvent.click(futuTile);
+    expect(screen.getByText('brokerSync.futuDialog.title')).toBeInTheDocument();
+  });
+
+  it('renders both connected broker cards, provider filters, and running banner', () => {
+    const runningFutuRun: BrokerSyncRun = {
+      id: 'run-futu-1',
+      connectionId: 'conn-futu',
+      provider: 'FUTU',
+      trigger: 'MANUAL',
+      fromDate: '2026-12-01',
+      toDate: '2026-12-23',
+      status: 'RUNNING',
+      stagedCount: null,
+      duplicateCount: null,
+      unsupportedCount: null,
+      unsupportedBreakdown: null,
+      errorCode: null,
+      createdAt: '2026-12-23T12:00:00.000Z',
+      finishedAt: null,
+    };
+
+    mockUseBrokerConnections.mockReturnValue({
+      data: [connectedIbkrFixture, connectedFutuFixture],
+      isLoading: false,
+      isError: false,
+      error: null,
+    });
+    mockUseBrokerSyncRuns.mockReturnValue({
+      data: {
+        data: [runningFutuRun],
+        pagination: { page: 1, pageSize: 20, totalItems: 1, totalPages: 1 },
+      },
+      isLoading: false,
+      isError: false,
+      isFetching: false,
+    });
+
+    renderWithQueryClient(<BrokerSyncPage />);
+
+    expect(
+      screen.getAllByRole('button', {
+        name: /brokerSync\.actions\.(syncNow|syncing)/,
+      }),
+    ).toHaveLength(2);
+    expect(
+      screen.getByText('brokerSync.status.runningBanner'),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'brokerSync.actions.importRange' }),
+      screen.getByLabelText('brokerSync.filters.providerLabel'),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'brokerSync.actions.settings' }),
-    ).toBeInTheDocument();
+      screen.queryByText('brokerSync.brokers.addAnotherTitle'),
+    ).not.toBeInTheDocument();
   });
 });
 
@@ -191,7 +299,7 @@ describe('IbkrConnectionDialog setup checklist', () => {
       <IbkrConnectionDialog
         open
         onOpenChange={vi.fn()}
-        connection={disconnectedFixture}
+        connection={disconnectedIbkrFixture}
       />,
     );
 
@@ -213,7 +321,7 @@ describe('IbkrConnectionDialog setup checklist', () => {
       <IbkrConnectionDialog
         open
         onOpenChange={vi.fn()}
-        connection={connectedFixture}
+        connection={connectedIbkrFixture}
       />,
     );
 

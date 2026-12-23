@@ -17,6 +17,7 @@ import { Checkbox } from '../ds-primitives/checkbox';
 import { TagDisplay } from '../TagDisplay';
 import { TransactionTypeChip } from '../transactions/TransactionTypeChip';
 import { CashflowTypeChip } from '../cashflows/CashflowTypeChip';
+import { BrokerBadge } from './BrokerIcons';
 import {
   formatPendingDetails,
   formatPendingSymbol,
@@ -74,6 +75,14 @@ export function PendingItemCard({
   const hasErrors = item.validationErrors.length > 0;
   const symbolLabel = formatPendingSymbol(item);
   const targetLabel = formatTargetLabel(item, positionsById, t);
+  const isCryptoTrade =
+    item.draftPayload.recordKind === 'TRADE' &&
+    item.draftPayload.assetType === 'CRYPTO';
+  const providerName = t(
+    item.provider === 'FUTU'
+      ? 'brokerSync.brokers.futu.name'
+      : 'brokerSync.brokers.ibkr.name',
+  );
 
   return (
     <Card className="space-y-3 p-3.5">
@@ -93,10 +102,18 @@ export function PendingItemCard({
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
+              <span title={providerName} className="shrink-0">
+                <BrokerBadge provider={item.provider} size="sm" />
+              </span>
               <PendingItemKindChip item={item} />
               <span className="font-semibold text-sm text-fg truncate">
                 {symbolLabel}
               </span>
+              {isCryptoTrade && (
+                <Pill variant="info" className="shrink-0">
+                  {t('brokerSync.item.crypto')}
+                </Pill>
+              )}
             </div>
             {hasErrors ? (
               <Pill variant="destructive" className="gap-1">
