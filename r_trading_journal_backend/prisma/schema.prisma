@@ -1193,6 +1193,7 @@ model RoadmapItem {
 
 enum BrokerProvider {
   IBKR
+  FUTU
 }
 
 enum BrokerConnectionStatus {
@@ -1239,7 +1240,8 @@ model BrokerConnection {
   provider           BrokerProvider
   encryptedToken     String                 @db.Text
   tokenLast4         String                 @db.VarChar(8)
-  flexQueryId        String                 @db.VarChar(64)
+  flexQueryId        String?                @db.VarChar(64)
+  providerConfig     Json?
   reportTimezone     String                 @default("America/New_York")
   autoSyncEnabled    Boolean                @default(true)
   lastSyncedAt       DateTime?

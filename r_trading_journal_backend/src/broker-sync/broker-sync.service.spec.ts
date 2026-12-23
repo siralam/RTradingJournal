@@ -32,6 +32,7 @@ const makeConnection = (
   encryptedToken: 'enc',
   tokenLast4: '9999',
   flexQueryId: '12345',
+  providerConfig: null,
   reportTimezone: 'America/New_York',
   autoSyncEnabled: true,
   lastSyncedAt: null,

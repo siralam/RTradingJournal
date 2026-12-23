@@ -159,8 +159,15 @@ export class BrokerConnectionService {
         );
       }
       if (!flexQueryId) {
-        flexQueryId = existing.flexQueryId;
+        flexQueryId = existing.flexQueryId ?? undefined;
       }
+    }
+
+    if (!flexQueryId) {
+      throw new BadRequestException({
+        errorCode: BrokerSyncError.INVALID_QUERY_ID,
+        message: 'A Flex Query ID is required to test an IBKR connection.',
+      });
     }
 
     try {

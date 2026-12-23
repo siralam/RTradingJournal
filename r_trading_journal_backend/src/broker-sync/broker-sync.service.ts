@@ -411,6 +411,9 @@ export class BrokerSyncService {
       let unsupportedCount = 0;
       const unsupportedBreakdown: Record<string, number> = {};
 
+      if (!connection.flexQueryId) {
+        throw new Error('IBKR connection is missing flexQueryId');
+      }
       for (const chunk of chunks) {
         const xmlResponses = await this.ibkrClient.fetchActivityXmlForRange(
           token,
