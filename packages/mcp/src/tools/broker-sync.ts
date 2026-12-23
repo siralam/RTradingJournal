@@ -28,6 +28,8 @@ const SUPPORTED_CURRENCIES = [
   'USD',
 ] as const;
 
+const BROKER_PROVIDERS = ['IBKR', 'FUTU'] as const;
+
 const BROKER_PENDING_ITEM_STATUSES = [
   'PENDING',
   'APPROVED',
@@ -88,8 +90,12 @@ export function registerBrokerSyncTools(
     {
       title: 'List broker sync runs',
       description:
-        'Returns server-paginated IBKR Flex sync runs (newest first), including status, staged/duplicate/unsupported counts, unsupported breakdown, and error codes. Requires the `broker:sync` token scope.',
+        'Returns server-paginated IBKR Flex and Futu (HK) sync runs (newest first), including `provider`, status, staged/duplicate/unsupported counts, unsupported breakdown, and error codes. Requires the `broker:sync` token scope.',
       inputSchema: {
+        provider: z
+          .enum(BROKER_PROVIDERS)
+          .optional()
+          .describe('Filter runs to one broker provider (`IBKR` or `FUTU`).'),
         page: z.number().int().min(1).default(1),
         pageSize: z
           .number()
@@ -114,10 +120,14 @@ export function registerBrokerSyncTools(
   server.registerTool(
     'trigger_broker_sync',
     {
-      title: 'Trigger IBKR Flex sync',
+      title: 'Trigger broker sync (IBKR Flex or Futu HK)',
       description:
-        'Starts an asynchronous IBKR Flex sync run (returns HTTP 202 with the RUNNING run). Omit both dates for an incremental sync; pass both `fromDate` and `toDate` (UTC YYYY-MM-DD, up to 5 years back) for a bulk period sync. Poll `get_broker_sync_runs` until status leaves RUNNING. Requires `broker:sync`.',
+        'Starts an asynchronous IBKR Flex or Futu (HK) sync run (returns HTTP 202 with the RUNNING run). Omit both dates for an incremental sync; pass both `fromDate` and `toDate` (UTC YYYY-MM-DD, up to 5 years back) for a bulk period sync (IBKR auto-chunks at 365 days; Futu auto-chunks at 90 days). Poll `get_broker_sync_runs` until status leaves RUNNING. Requires `broker:sync`.',
       inputSchema: {
+        provider: z
+          .enum(BROKER_PROVIDERS)
+          .default('IBKR')
+          .describe('Broker provider to sync (`IBKR` or `FUTU`).'),
         fromDate: isoDaySchema
           .optional()
           .describe('UTC start date (YYYY-MM-DD) for bulk period sync.'),
@@ -139,10 +149,11 @@ export function registerBrokerSyncTools(
         if (hasFrom && hasTo && input.fromDate! > input.toDate!) {
           throw new Error('"fromDate" must be on or before "toDate".');
         }
+        const { provider, fromDate, toDate } = input;
         const data = await client.requestJson<unknown>(
           'POST',
-          '/broker-sync/ibkr/sync',
-          { body: compactObject(input) },
+          `/broker-sync/${provider.toLowerCase()}/sync`,
+          { body: compactObject({ fromDate, toDate }) },
         );
         return jsonResult(data);
       }),
@@ -153,8 +164,12 @@ export function registerBrokerSyncTools(
     {
       title: 'List staged broker inbox items',
       description:
-        'Returns server-paginated staged IBKR inbox items (newest first), including `draftPayload`, `rawPayload`, position target fields, and `validationErrors`. Requires `broker:sync`.',
+        'Returns server-paginated staged IBKR Flex and Futu (HK) inbox items (newest first), including `provider`, `draftPayload` (with `assetType: "CRYPTO"` for Futu crypto spot trades), `rawPayload`, position target fields, and `validationErrors` (including `CURRENCY_UNCONFIRMED` for Futu cash logs and dividends). Requires `broker:sync`.',
       inputSchema: {
+        provider: z
+          .enum(BROKER_PROVIDERS)
+          .optional()
+          .describe('Filter items to one broker provider (`IBKR` or `FUTU`).'),
         status: z.enum(BROKER_PENDING_ITEM_STATUSES).optional(),
         recordKind: z.enum(BROKER_PENDING_RECORD_KINDS).optional(),
         syncRunId: uuidSchema
@@ -190,7 +205,7 @@ export function registerBrokerSyncTools(
     {
       title: 'Edit a staged broker inbox item',
       description:
-        'Updates editable draft fields and/or position target (`targetMode`, `targetPositionId`) on a PENDING broker item and re-runs server validation. Pass `null` for `draft.remarks` or `targetPositionId` to clear them. Requires `broker:sync`.',
+        'Updates editable draft fields and/or position target (`targetMode`, `targetPositionId`) on a PENDING broker item and re-runs server validation. Passing `draft.currency` (even unchanged) confirms and clears `CURRENCY_UNCONFIRMED` on Futu cash logs and dividends. Pass `null` for `draft.remarks` or `targetPositionId` to clear them. Requires `broker:sync`.',
       inputSchema: {
         id: uuidSchema.describe('Pending broker item UUID.'),
         draft: pendingItemDraftPatchSchema.optional(),

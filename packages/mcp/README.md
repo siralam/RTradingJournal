@@ -21,7 +21,9 @@ docker compose exec api node dist/api-tokens/cli.js create \
   --scopes portfolio:read,export:read,market:read,journal:write
 ```
 
-Add `broker:sync` to `--scopes` only if you want the agent to trigger IBKR Flex syncs and list, edit, approve, or dismiss staged inbox items.
+Add `broker:sync` to `--scopes` only if you want the agent to trigger IBKR Flex or Futu (HK) syncs and list, edit, approve, or dismiss staged inbox items.
+
+The broker sync tools accept `provider` (`"IBKR"` or `"FUTU"`): `trigger_broker_sync` defaults to `"IBKR"` and routes to `/broker-sync/<provider>/sync` (IBKR chunks at 365 days, Futu at 90 days), while `get_broker_sync_runs` and `list_broker_pending_items` accept `provider` as an optional filter. On Futu cash logs and dividends flagged `CURRENCY_UNCONFIRMED`, passing `draft.currency` (even unchanged) in `update_broker_pending_item` confirms and clears that error.
 
 Or locally in `r_trading_journal_backend/`:
 
@@ -51,6 +53,6 @@ Keep file permissions tight (`chmod 600 ~/.gemini/config/mcp_config.json`) and n
 ## Security boundary
 
 - Only explicitly opted-in routes accept API tokens (`API_CONTRACTS.md`).
-- Blocked (JWT-only): `auth/*`, `admin/*`, `PUT /user/settings`, `llm/*`, `import/*`, `support/*`, `roadmap/*`, `notifications/*`, `broker-sync/connections/*` (IBKR Flex token management), all `bulk-delete`, and `positions/debug/nuke-all`.
+- Blocked (JWT-only): `auth/*`, `admin/*`, `PUT /user/settings`, `llm/*`, `import/*`, `support/*`, `roadmap/*`, `notifications/*`, `broker-sync/connections/*` (IBKR Flex and Futu HK credential management), all `bulk-delete`, and `positions/debug/nuke-all`.
 - Single-record deletes are soft-deletes (`deletedAt`).
 - Requires `https://` for any non-loopback `RTJ_API_BASE` and disables automatic HTTP redirects (`redirect: 'error'`).

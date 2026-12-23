@@ -195,6 +195,71 @@ describe('broker sync MCP tools', () => {
     }
   });
 
+  it('routes FUTU provider sync without sending provider in body and filters runs/pending by provider', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: [],
+          pagination: { page: 1, pageSize: 20, totalItems: 0, totalPages: 0 },
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({ id: RUN_ID, provider: 'FUTU', status: 'RUNNING' }, 202),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: [],
+          pagination: { page: 1, pageSize: 50, totalItems: 0, totalPages: 0 },
+        }),
+      );
+
+    const { server, client } = await connectTestPair(fetchMock);
+    try {
+      const runs = await client.callTool({
+        name: 'get_broker_sync_runs',
+        arguments: { provider: 'FUTU' },
+      });
+      expect(runs.isError).toBeFalsy();
+      expect(requestHref(fetchMock.mock.calls[0][0])).toBe(
+        'https://api.rtradingjournal.com/broker-sync/runs?provider=FUTU&page=1&pageSize=20',
+      );
+
+      const sync = await client.callTool({
+        name: 'trigger_broker_sync',
+        arguments: {
+          provider: 'FUTU',
+          fromDate: '2026-09-01',
+          toDate: '2026-11-30',
+        },
+      });
+      expect(sync.isError).toBeFalsy();
+      expect(requestHref(fetchMock.mock.calls[1][0])).toBe(
+        'https://api.rtradingjournal.com/broker-sync/futu/sync',
+      );
+      expect(fetchMock.mock.calls[1][1]?.method).toBe('POST');
+      const syncBody = JSON.parse(
+        fetchMock.mock.calls[1][1]?.body as string,
+      ) as Record<string, unknown>;
+      expect(syncBody).toEqual({
+        fromDate: '2026-09-01',
+        toDate: '2026-11-30',
+      });
+      expect(syncBody).not.toHaveProperty('provider');
+
+      const pending = await client.callTool({
+        name: 'list_broker_pending_items',
+        arguments: { provider: 'FUTU', hasErrors: true },
+      });
+      expect(pending.isError).toBeFalsy();
+      expect(requestHref(fetchMock.mock.calls[2][0])).toBe(
+        'https://api.rtradingjournal.com/broker-sync/pending?provider=FUTU&hasErrors=true&page=1&pageSize=50',
+      );
+    } finally {
+      await Promise.all([client.close(), server.close()]);
+    }
+  });
+
   it('rejects invalid inputs locally before making HTTP requests', async () => {
     const fetchMock = vi.fn<typeof fetch>();
     const { server, client } = await connectTestPair(fetchMock);
@@ -258,6 +323,12 @@ describe('broker sync MCP tools', () => {
         },
       });
       expect(badCurrency.isError).toBe(true);
+
+      const badProvider = await client.callTool({
+        name: 'trigger_broker_sync',
+        arguments: { provider: 'SCHWAB' },
+      });
+      expect(badProvider.isError).toBe(true);
 
       expect(fetchMock).not.toHaveBeenCalled();
     } finally {
