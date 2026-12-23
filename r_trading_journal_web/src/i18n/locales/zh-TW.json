@@ -1624,8 +1624,6 @@
       "autoSyncOff": "關閉",
       "autoApproveLabel": "自動匯入（免審核）",
       "autoApproveDesc": "自動將驗證通過的同步項目匯入日誌。有問題的項目仍會保留在待審核中。",
-      "autoApproveEnabledToast": "已開啟 {{broker}} 的自動匯入。",
-      "autoApproveDisabledToast": "已關閉 {{broker}} 的自動匯入。",
       "lastSynced": "上次同步",
       "neverSynced": "尚未同步",
       "cursorDate": "已同步至",

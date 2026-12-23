@@ -171,6 +171,7 @@ function ConnectedBrokerCard({
   notConfigured,
   isTriggering,
   isRunning,
+  autoApproveEnabled,
   isUpdatingAutoApprove,
   onSyncNow,
   onOpenBulkSync,
@@ -182,6 +183,7 @@ function ConnectedBrokerCard({
   notConfigured: boolean;
   isTriggering: boolean;
   isRunning: boolean;
+  autoApproveEnabled: boolean;
   isUpdatingAutoApprove: boolean;
   onSyncNow: () => void;
   onOpenBulkSync: () => void;
@@ -348,7 +350,7 @@ function ConnectedBrokerCard({
         </div>
         <Switch
           id={`broker-auto-approve-${provider}`}
-          checked={connection.autoApproveEnabled}
+          checked={autoApproveEnabled}
           onCheckedChange={onToggleAutoApprove}
           disabled={notConfigured || isUpdatingAutoApprove}
         />
@@ -385,6 +387,9 @@ export function BrokerSyncPage() {
   );
   const [togglingAutoApproveProvider, setTogglingAutoApproveProvider] =
     useState<BrokerProvider | null>(null);
+  const [optimisticAutoApprove, setOptimisticAutoApprove] = useState<
+    Partial<Record<BrokerProvider, boolean>>
+  >({});
 
   const connectionsQuery = useBrokerConnections(true);
   const notConfigured = isBrokerSyncNotConfiguredError(connectionsQuery.error);
@@ -665,33 +670,53 @@ export function BrokerSyncPage() {
     conn: BrokerConnection,
     enabled: boolean,
   ) => {
+    const previousConnections = queryClient.getQueryData<BrokerConnection[]>(
+      queryKeys.brokerSync.connections,
+    );
+    setOptimisticAutoApprove((prev) => ({ ...prev, [conn.provider]: enabled }));
     setTogglingAutoApproveProvider(conn.provider);
-    try {
-      if (conn.provider === 'FUTU') {
-        await upsertFutuConnectionMutation.mutateAsync({
-          reportTimezone: conn.reportTimezone,
-          autoSyncEnabled: conn.autoSyncEnabled,
-          autoApproveEnabled: enabled,
-        });
-      } else {
-        await upsertIbkrConnectionMutation.mutateAsync({
-          flexQueryId: conn.flexQueryId ?? '',
-          reportTimezone: conn.reportTimezone,
-          autoSyncEnabled: conn.autoSyncEnabled,
-          autoApproveEnabled: enabled,
-        });
-      }
-      dialog.success(
-        t(
-          enabled
-            ? 'brokerSync.status.autoApproveEnabledToast'
-            : 'brokerSync.status.autoApproveDisabledToast',
-          { broker: t(brokerNameKey(conn.provider)) },
+    queryClient.setQueryData<BrokerConnection[]>(
+      queryKeys.brokerSync.connections,
+      (prev) =>
+        prev?.map((c) =>
+          c.provider === conn.provider
+            ? { ...c, autoApproveEnabled: enabled }
+            : c,
         ),
+    );
+    try {
+      const updated =
+        conn.provider === 'FUTU'
+          ? await upsertFutuConnectionMutation.mutateAsync({
+              reportTimezone: conn.reportTimezone,
+              autoSyncEnabled: conn.autoSyncEnabled,
+              autoApproveEnabled: enabled,
+            })
+          : await upsertIbkrConnectionMutation.mutateAsync({
+              flexQueryId: conn.flexQueryId ?? '',
+              reportTimezone: conn.reportTimezone,
+              autoSyncEnabled: conn.autoSyncEnabled,
+              autoApproveEnabled: enabled,
+            });
+      queryClient.setQueryData<BrokerConnection[]>(
+        queryKeys.brokerSync.connections,
+        (prev) =>
+          prev?.map((c) => (c.provider === conn.provider ? updated : c)),
       );
     } catch (err) {
+      if (previousConnections !== undefined) {
+        queryClient.setQueryData<BrokerConnection[]>(
+          queryKeys.brokerSync.connections,
+          previousConnections,
+        );
+      }
       dialog.error(resolveBrokerSyncErrorMessage(err, t, conn.provider));
     } finally {
+      setOptimisticAutoApprove((prev) => {
+        const next = { ...prev };
+        delete next[conn.provider];
+        return next;
+      });
       setTogglingAutoApproveProvider(null);
     }
   };
@@ -946,6 +971,10 @@ export function BrokerSyncPage() {
                     : triggerIbkrSyncMutation.isPending
                 }
                 isRunning={runningByProvider[conn.provider] !== null}
+                autoApproveEnabled={
+                  optimisticAutoApprove[conn.provider] ??
+                  conn.autoApproveEnabled
+                }
                 isUpdatingAutoApprove={
                   togglingAutoApproveProvider === conn.provider
                 }

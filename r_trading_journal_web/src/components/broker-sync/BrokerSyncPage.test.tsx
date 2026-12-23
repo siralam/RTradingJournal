@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Inbox } from 'lucide-react';
 import type { BrokerConnection, BrokerSyncRun } from '../../utils/api';
@@ -8,6 +8,8 @@ const mockUseBrokerConnections = vi.fn();
 const mockUseBrokerSyncRuns = vi.fn();
 const mockUpsertIbkrConnection = vi.fn();
 const mockUpsertFutuConnection = vi.fn();
+const mockDialogSuccess = vi.fn();
+const mockDialogError = vi.fn();
 const mockEmptyPagination = {
   page: 1,
   pageSize: 25,
@@ -89,8 +91,8 @@ vi.mock('../../hooks', () => ({
 
 vi.mock('../DialogProvider', () => ({
   useDialog: () => ({
-    success: vi.fn(),
-    error: vi.fn(),
+    success: mockDialogSuccess,
+    error: mockDialogError,
     showDialog: vi.fn(),
   }),
 }));
@@ -337,11 +339,13 @@ describe('BrokerSyncPage', () => {
     expect(heading.parentElement?.className).toContain('md:sr-only');
   });
 
-  it('toggles autoApproveEnabled via provider upsert without sending secrets', () => {
-    mockUpsertIbkrConnection.mockResolvedValue({
-      ...connectedIbkrFixture,
-      autoApproveEnabled: true,
-    });
+  it('toggles autoApproveEnabled optimistically without showing a success dialog', async () => {
+    let resolveSave!: (value: BrokerConnection) => void;
+    mockUpsertIbkrConnection.mockReturnValue(
+      new Promise<BrokerConnection>((resolve) => {
+        resolveSave = resolve;
+      }),
+    );
     mockUseBrokerConnections.mockReturnValue({
       data: [connectedIbkrFixture, disconnectedFutuFixture],
       isLoading: false,
@@ -357,12 +361,45 @@ describe('BrokerSyncPage', () => {
     expect(autoApproveSwitch).toHaveAttribute('aria-checked', 'false');
 
     fireEvent.click(autoApproveSwitch);
+    expect(autoApproveSwitch).toHaveAttribute('aria-checked', 'true');
     expect(mockUpsertIbkrConnection).toHaveBeenCalledWith({
       flexQueryId: '123456',
       reportTimezone: 'America/New_York',
       autoSyncEnabled: true,
       autoApproveEnabled: true,
     });
+
+    resolveSave({
+      ...connectedIbkrFixture,
+      autoApproveEnabled: true,
+    });
+    await waitFor(() => expect(autoApproveSwitch).not.toBeDisabled());
+    expect(mockDialogSuccess).not.toHaveBeenCalled();
+    expect(mockDialogError).not.toHaveBeenCalled();
+  });
+
+  it('reverts optimistic autoApproveEnabled and shows error dialog on failure', async () => {
+    mockUpsertIbkrConnection.mockRejectedValue(new Error('Network error'));
+    mockUseBrokerConnections.mockReturnValue({
+      data: [connectedIbkrFixture, disconnectedFutuFixture],
+      isLoading: false,
+      isError: false,
+      error: null,
+    });
+
+    renderWithQueryClient(<BrokerSyncPage />);
+
+    const autoApproveSwitch = screen.getByRole('switch', {
+      name: 'brokerSync.status.autoApproveLabel',
+    });
+    expect(autoApproveSwitch).toHaveAttribute('aria-checked', 'false');
+
+    fireEvent.click(autoApproveSwitch);
+    expect(autoApproveSwitch).toHaveAttribute('aria-checked', 'true');
+
+    await waitFor(() => expect(mockDialogError).toHaveBeenCalledTimes(1));
+    expect(autoApproveSwitch).toHaveAttribute('aria-checked', 'false');
+    expect(mockDialogSuccess).not.toHaveBeenCalled();
   });
 });
 

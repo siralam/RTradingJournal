@@ -1624,8 +1624,6 @@
       "autoSyncOff": "Off",
       "autoApproveLabel": "Auto-import without approval",
       "autoApproveDesc": "Automatically import valid synced entries into your journal. Items with validation issues stay in Pending.",
-      "autoApproveEnabledToast": "Auto-import turned on for {{broker}}.",
-      "autoApproveDisabledToast": "Auto-import turned off for {{broker}}.",
       "lastSynced": "Last synced",
       "neverSynced": "Never",
       "cursorDate": "Synced through",
