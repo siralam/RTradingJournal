@@ -104,9 +104,14 @@ function BulkSyncDialogBody({
   const isFirstSync = mode === 'firstSync';
 
   const [fromDate, setFromDate] = useState<Date | null>(() => {
-    const defaultTo = getDefaultToIsoDay(provider, new Date());
-    const daysBack = isFirstSync ? 6 : 29;
-    return parseUtcIsoDayToLocalDate(shiftDay(defaultTo, -daysBack));
+    const now = new Date();
+    if (isFirstSync) {
+      return parseUtcIsoDayToLocalDate(
+        earliestAllowedUtcDay(now, limits.maxYears),
+      );
+    }
+    const defaultTo = getDefaultToIsoDay(provider, now);
+    return parseUtcIsoDayToLocalDate(shiftDay(defaultTo, -29));
   });
   const [toDate, setToDate] = useState<Date | null>(() =>
     parseUtcIsoDayToLocalDate(getDefaultToIsoDay(provider, new Date())),
@@ -116,7 +121,7 @@ function BulkSyncDialogBody({
   const [error, setError] = useState<string | null>(null);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
 
-  const applyPreset = (preset: '7d' | '30d' | 'ytd') => {
+  const applyPreset = (preset: '7d' | '30d' | 'ytd' | 'max') => {
     const now = new Date();
     const defaultTo = getDefaultToIsoDay(provider, now);
     const minFrom = earliestAllowedUtcDay(now, limits.maxYears);
@@ -125,8 +130,10 @@ function BulkSyncDialogBody({
       rawFrom = shiftDay(defaultTo, -6);
     } else if (preset === '30d') {
       rawFrom = shiftDay(defaultTo, -29);
-    } else {
+    } else if (preset === 'ytd') {
       rawFrom = `${defaultTo.slice(0, 4)}-01-01`;
+    } else {
+      rawFrom = minFrom;
     }
     const clampedFrom = rawFrom < minFrom ? minFrom : rawFrom;
     setFromDate(
@@ -224,6 +231,15 @@ function BulkSyncDialogBody({
           onClick={() => applyPreset('ytd')}
         >
           {t('brokerSync.bulkSyncDialog.presetYtd')}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={triggerSync.isPending || hasRunningRun}
+          onClick={() => applyPreset('max')}
+        >
+          {t('brokerSync.bulkSyncDialog.presetMax', { years: limits.maxYears })}
         </Button>
       </div>
 

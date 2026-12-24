@@ -1762,6 +1762,7 @@
       "preset7d": "Last 7 days",
       "preset30d": "Last 30 days",
       "presetYtd": "Year to date",
+      "presetMax": "Max ({{years}}y)",
       "ibkrEodNote": "IBKR Flex reports are generated end-of-day (New York time), so the end date defaults to the latest completed trading day.",
       "fromDate": "From date (UTC)",
       "toDate": "To date (UTC)",

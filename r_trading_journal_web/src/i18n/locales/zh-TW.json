@@ -1762,6 +1762,7 @@
       "preset7d": "最近 7 天",
       "preset30d": "最近 30 天",
       "presetYtd": "今年以來",
+      "presetMax": "最長（{{years}} 年）",
       "ibkrEodNote": "IBKR Flex 報表於每日收盤後（紐約時間）產生，因此結束日期預設為最近一個已完成的交易日。",
       "fromDate": "開始日期（UTC）",
       "toDate": "結束日期（UTC）",

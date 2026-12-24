@@ -11,6 +11,7 @@ const mockUpsertIbkrConnection = vi.fn();
 const mockUpsertFutuConnection = vi.fn();
 const mockTriggerIbkrSync = vi.fn();
 const mockTriggerFutuSync = vi.fn();
+const mockTriggerBrokerSync = vi.fn();
 const mockDialogSuccess = vi.fn();
 const mockDialogError = vi.fn();
 const mockEmptyPagination = {
@@ -70,7 +71,10 @@ vi.mock('../../hooks', () => ({
     mutateAsync: mockTriggerFutuSync,
     isPending: false,
   }),
-  useTriggerBrokerSync: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useTriggerBrokerSync: () => ({
+    mutateAsync: mockTriggerBrokerSync,
+    isPending: false,
+  }),
   useApproveBrokerPendingItems: () => ({
     mutateAsync: vi.fn(),
     isPending: false,
@@ -412,13 +416,21 @@ describe('BrokerSyncPage', () => {
     expect(mockDialogSuccess).not.toHaveBeenCalled();
   });
 
-  it('opens initial sync dialog when clicking Sync now on a never-synced broker', () => {
+  it('opens initial sync dialog defaulted to max history when clicking Sync now on a never-synced broker', async () => {
+    mockTriggerBrokerSync.mockResolvedValue({ id: 'run-first' });
     mockUseBrokerConnections.mockReturnValue({
       data: [connectedIbkrFixture, disconnectedFutuFixture],
       isLoading: false,
       isError: false,
       error: null,
     });
+
+    const now = new Date();
+    const expectedFrom = new Date(
+      Date.UTC(now.getUTCFullYear() - 5, now.getUTCMonth(), now.getUTCDate()),
+    )
+      .toISOString()
+      .slice(0, 10);
 
     renderWithQueryClient(<BrokerSyncPage />);
 
@@ -436,7 +448,21 @@ describe('BrokerSyncPage', () => {
         name: 'brokerSync.bulkSyncDialog.preset7d',
       }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', {
+        name: 'brokerSync.bulkSyncDialog.presetMax',
+      }),
+    ).toBeInTheDocument();
     expect(mockTriggerIbkrSync).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'brokerSync.firstSyncDialog.submit' }),
+    );
+    await waitFor(() =>
+      expect(mockTriggerBrokerSync).toHaveBeenCalledWith(
+        expect.objectContaining({ fromDate: expectedFrom }),
+      ),
+    );
   });
 
   it('triggers incremental sync directly when clicking Sync now on a previously synced broker', async () => {
