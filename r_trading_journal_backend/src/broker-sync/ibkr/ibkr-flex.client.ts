@@ -1,8 +1,9 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
-import { shiftDay } from '@rtj/shared';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { partsInZone, shiftDay } from '@rtj/shared';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { isValidIsoDay } from '../../common/day-param';
 import {
+  IBKR_DEFAULT_REPORT_TIMEZONE,
   IBKR_FLEX_BASE_URL,
   IBKR_FLEX_MAX_CHUNK_DAYS,
   IBKR_FLEX_MAX_RESPONSE_BYTES,
@@ -123,6 +124,17 @@ export function splitDateRangeIntoChunks(
   return chunks;
 }
 
+/** Returns the latest completed weekday in America/New_York (YYYY-MM-DD). */
+export function latestSettledIbkrDay(now: Date): string {
+  const ny = partsInZone(now, IBKR_DEFAULT_REPORT_TIMEZONE);
+  const nyToday = `${String(ny.year).padStart(4, '0')}-${String(ny.month).padStart(2, '0')}-${String(ny.day).padStart(2, '0')}`;
+  const candidate = shiftDay(nyToday, -1);
+  const weekday = new Date(`${candidate}T00:00:00.000Z`).getUTCDay();
+  if (weekday === 0) return shiftDay(candidate, -2);
+  if (weekday === 6) return shiftDay(candidate, -1);
+  return candidate;
+}
+
 function classifyIbkrCode(ibkrCode: string): IbkrFlexErrorCode {
   switch (ibkrCode) {
     case '1012':
@@ -134,6 +146,7 @@ function classifyIbkrCode(ibkrCode: string): IbkrFlexErrorCode {
     case '1018':
       return IbkrFlexError.RATE_LIMITED;
     case '1003':
+      return IbkrFlexError.STATEMENT_NOT_AVAILABLE;
     case '1004':
     default:
       return IbkrFlexError.UPSTREAM_UNAVAILABLE;
@@ -282,6 +295,7 @@ function parseFlexResponse(xml: string): ParsedFlexResponse {
 /** Thrown errors never include the Flex token. */
 @Injectable()
 export class IbkrFlexClient {
+  private readonly logger = new Logger(IbkrFlexClient.name);
   private readonly fetchImpl: typeof fetch;
   private readonly sleepFn: (ms: number) => Promise<void>;
   private readonly nowFn: () => number;
@@ -335,13 +349,9 @@ export class IbkrFlexClient {
 
   async testCredentials(token: string, queryId: string): Promise<void> {
     const cleanToken = token.trim();
-    const today = new Date(this.nowFn()).toISOString().slice(0, 10);
-    // Yesterday is guaranteed closed in America/New_York even right after 00:00 UTC.
-    const yesterday = shiftDay(today, -1);
-    await this.fetchChunk(cleanToken, queryId, {
-      from: yesterday,
-      to: yesterday,
-    });
+    const to = latestSettledIbkrDay(new Date(this.nowFn()));
+    const from = shiftDay(to, -6);
+    await this.fetchChunk(cleanToken, queryId, { from, to });
   }
 
   private async fetchChunk(
@@ -387,6 +397,9 @@ export class IbkrFlexClient {
       `&td=${toCompactDate(chunk.to)}` +
       `&v=3`;
 
+    this.logger.debug(
+      `IBKR SendRequest chunk ${chunk.from}..${chunk.to} (queryId=${queryId})`,
+    );
     const body = await this.executeGet(url, token);
     const parsed = parseFlexResponse(body);
     const res = parsed.statementResponse;
@@ -397,12 +410,18 @@ export class IbkrFlexClient {
       );
     }
     if (res.status === 'Success' && res.referenceCode) {
+      this.logger.debug(
+        `IBKR SendRequest succeeded for ${chunk.from}..${chunk.to} (refCode=${res.referenceCode})`,
+      );
       return res.referenceCode;
     }
     const ibkrCode = safeIbkrCode(res.errorCode);
     const detail = sanitizeMessage(
       res.errorMessage ?? 'IBKR SendRequest failed',
       token,
+    );
+    this.logger.warn(
+      `IBKR SendRequest failed for ${chunk.from}..${chunk.to} (ibkrCode=${ibkrCode ?? 'none'}): ${detail}`,
     );
     throw new IbkrFlexApiError(
       classifyIbkrCode(ibkrCode ?? ''),
@@ -420,11 +439,15 @@ export class IbkrFlexClient {
 
     const startedAt = this.nowFn();
     let delayMs = this.initialPollDelayMs;
+    let attempt = 0;
 
     while (true) {
       const elapsed = this.nowFn() - startedAt;
       const remaining = this.maxPollMs - elapsed;
       if (remaining <= 0) {
+        this.logger.warn(
+          `IBKR GetStatement timed out after ${attempt} poll(s) (refCode=${refCode})`,
+        );
         throw new IbkrFlexApiError(
           IbkrFlexError.UPSTREAM_UNAVAILABLE,
           'Timed out waiting for IBKR Flex statement generation',
@@ -432,6 +455,7 @@ export class IbkrFlexClient {
         );
       }
       await this.sleepFn(Math.min(delayMs, remaining));
+      attempt += 1;
 
       const body = await this.executeGet(url, token);
       const parsed = parseFlexResponse(body);
@@ -439,12 +463,18 @@ export class IbkrFlexClient {
         const res = parsed.statementResponse;
         const ibkrCode = safeIbkrCode(res.errorCode);
         if (ibkrCode === '1019') {
+          this.logger.debug(
+            `IBKR GetStatement still generating (refCode=${refCode}, attempt=${attempt}, nextDelayMs=${Math.min(delayMs * 2, this.maxPollDelayMs)})`,
+          );
           delayMs = Math.min(delayMs * 2, this.maxPollDelayMs);
           continue;
         }
         const detail = sanitizeMessage(
           res.errorMessage ?? 'IBKR GetStatement failed',
           token,
+        );
+        this.logger.warn(
+          `IBKR GetStatement failed (refCode=${refCode}, ibkrCode=${ibkrCode ?? 'none'}): ${detail}`,
         );
         throw new IbkrFlexApiError(
           classifyIbkrCode(ibkrCode ?? ''),
@@ -453,6 +483,9 @@ export class IbkrFlexClient {
         );
       }
       if (parsed.hasFlexQueryResponse) {
+        this.logger.debug(
+          `IBKR GetStatement completed (refCode=${refCode}, pollCount=${attempt}, bytes=${Buffer.byteLength(body, 'utf8')})`,
+        );
         return body;
       }
       throw new IbkrFlexApiError(
@@ -473,14 +506,17 @@ export class IbkrFlexClient {
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'network error';
+      const sanitized = sanitizeMessage(message, token);
+      this.logger.warn(`IBKR Flex request network error: ${sanitized}`);
       throw new IbkrFlexApiError(
         IbkrFlexError.UPSTREAM_UNAVAILABLE,
-        `IBKR Flex request failed: ${sanitizeMessage(message, token)}`,
+        `IBKR Flex request failed: ${sanitized}`,
       );
     }
 
     if (response.status === 429) {
       cancelBody(response);
+      this.logger.warn('IBKR Flex returned HTTP 429 (rate limited)');
       throw new IbkrFlexApiError(
         IbkrFlexError.RATE_LIMITED,
         'IBKR Flex rate limit exceeded',
@@ -488,6 +524,7 @@ export class IbkrFlexClient {
     }
     if (!response.ok) {
       cancelBody(response);
+      this.logger.warn(`IBKR Flex returned HTTP ${response.status}`);
       throw new IbkrFlexApiError(
         IbkrFlexError.UPSTREAM_UNAVAILABLE,
         `IBKR Flex returned HTTP ${response.status}`,

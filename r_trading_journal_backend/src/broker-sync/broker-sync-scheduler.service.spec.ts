@@ -207,21 +207,32 @@ function makeSyncServiceHarness() {
 }
 
 describe('computeIncrementalSyncWindow', () => {
-  const now = new Date('2026-12-22T06:15:00.000Z');
+  const now = new Date('2026-12-22T06:15:00.000Z'); // Tue 01:15 EST
 
-  it('uses a 3-day overlap from lastSyncCursorDate, falls back to 30 days, and clamps future cursors', () => {
+  it('starts from exact lastSyncCursorDate, ends on settled NY weekday (IBKR) or today UTC (FUTU), and clamps future cursors', () => {
     expect(
-      computeIncrementalSyncWindow(new Date('2026-12-20T00:00:00.000Z'), now),
-    ).toEqual({ fromDate: '2026-12-17', toDate: '2026-12-22' });
-
-    expect(computeIncrementalSyncWindow(null, now)).toEqual({
-      fromDate: '2026-11-22',
-      toDate: '2026-12-22',
-    });
+      computeIncrementalSyncWindow(
+        new Date('2026-12-20T00:00:00.000Z'),
+        now,
+        BrokerProvider.IBKR,
+      ),
+    ).toEqual({ fromDate: '2026-12-20', toDate: '2026-12-21' });
 
     expect(
-      computeIncrementalSyncWindow(new Date('2026-12-30T00:00:00.000Z'), now),
-    ).toEqual({ fromDate: '2026-12-22', toDate: '2026-12-22' });
+      computeIncrementalSyncWindow(
+        new Date('2026-12-20T00:00:00.000Z'),
+        now,
+        BrokerProvider.FUTU,
+      ),
+    ).toEqual({ fromDate: '2026-12-20', toDate: '2026-12-22' });
+
+    expect(
+      computeIncrementalSyncWindow(
+        new Date('2026-12-30T00:00:00.000Z'),
+        now,
+        BrokerProvider.IBKR,
+      ),
+    ).toEqual({ fromDate: '2026-12-21', toDate: '2026-12-21' });
   });
 });
 
@@ -361,7 +372,7 @@ describe('BrokerSyncSchedulerService', () => {
     const runPromise = h.scheduler.runDailyAutoSync();
     await firstStarted;
     expect(events).toEqual([
-      'create:c1:SCHEDULED:2026-12-17:2026-12-22',
+      'create:c1:SCHEDULED:2026-12-20:2026-12-21',
       'start:run-c1',
     ]);
 
@@ -369,17 +380,15 @@ describe('BrokerSyncSchedulerService', () => {
     await runPromise;
 
     expect(events).toEqual([
-      'create:c1:SCHEDULED:2026-12-17:2026-12-22',
+      'create:c1:SCHEDULED:2026-12-20:2026-12-21',
       'start:run-c1',
       'end:run-c1',
-      'create:c5:SCHEDULED:2026-11-22:2026-12-22',
-      'start:run-c5',
-      'end:run-c5',
     ]);
     expect(h.connFindMany).toHaveBeenCalledWith({
       where: {
         autoSyncEnabled: true,
         lastSyncStatus: BrokerConnectionStatus.OK,
+        lastSyncCursorDate: { not: null },
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       select: { id: true, userId: true, portfolioId: true, provider: true },
@@ -411,6 +420,7 @@ describe('BrokerSyncSchedulerService', () => {
       data: {
         status: BrokerSyncRunStatus.FAILED,
         errorCode: BrokerSyncError.SYNC_INTERRUPTED,
+        errorDetail: null,
         finishedAt: expect.any(Date) as Date,
       },
     });
@@ -664,9 +674,13 @@ describe('BrokerSyncService notifications', () => {
     expect(h.createForUser).not.toHaveBeenCalled();
 
     h.fetchActivityXmlForRange.mockRejectedValueOnce(
-      new IbkrFlexApiError(IbkrFlexError.UPSTREAM_UNAVAILABLE, 'Down', '1003'),
+      new IbkrFlexApiError(
+        IbkrFlexError.STATEMENT_NOT_AVAILABLE,
+        'Statement is not available.',
+        '1003',
+      ),
     );
-    await h.service.executeSyncRun(
+    const failed = await h.service.executeSyncRun(
       'u1',
       'run-4',
       conn,
@@ -674,11 +688,15 @@ describe('BrokerSyncService notifications', () => {
       '2026-12-17',
       '2026-12-22',
     );
+    expect(failed.errorCode).toBe(IbkrFlexError.STATEMENT_NOT_AVAILABLE);
+    expect(failed.errorDetail).toBe(
+      'IBKR error 1003: Statement is not available.',
+    );
     expect(h.connUpdate).toHaveBeenCalledWith({
       where: { id: conn.id },
       data: {
         lastSyncStatus: BrokerConnectionStatus.ERROR,
-        lastSyncErrorCode: IbkrFlexError.UPSTREAM_UNAVAILABLE,
+        lastSyncErrorCode: IbkrFlexError.STATEMENT_NOT_AVAILABLE,
       },
     });
     expect(h.createForUser).not.toHaveBeenCalled();

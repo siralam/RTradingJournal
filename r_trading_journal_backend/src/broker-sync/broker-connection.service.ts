@@ -611,6 +611,7 @@ export class BrokerConnectionService {
       switch (error.code) {
         case IbkrFlexError.TOKEN_EXPIRED:
         case IbkrFlexError.INVALID_QUERY_ID:
+        case IbkrFlexError.STATEMENT_NOT_AVAILABLE:
           return new HttpException(
             { errorCode: error.code, message: error.message },
             HttpStatus.UNPROCESSABLE_ENTITY,

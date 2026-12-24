@@ -2,6 +2,7 @@ import { IbkrFlexError } from '../broker-sync.constants';
 import {
   IbkrFlexApiError,
   IbkrFlexClient,
+  latestSettledIbkrDay,
   splitDateRangeIntoChunks,
 } from './ibkr-flex.client';
 
@@ -94,7 +95,50 @@ describe('splitDateRangeIntoChunks', () => {
   });
 });
 
+describe('latestSettledIbkrDay', () => {
+  it('returns the latest completed weekday in America/New_York', () => {
+    // Wednesday 2026-12-23 14:31Z -> NY is Wed 09:31 -> Tue 2026-12-22
+    expect(latestSettledIbkrDay(new Date('2026-12-23T14:31:00.000Z'))).toBe(
+      '2026-12-22',
+    );
+    // Thursday 2026-12-24 02:00Z -> NY is still Wed 21:00 -> Tue 2026-12-22
+    expect(latestSettledIbkrDay(new Date('2026-12-24T02:00:00.000Z'))).toBe(
+      '2026-12-22',
+    );
+    // Thursday 2026-12-24 06:15Z -> NY is Thu 01:15 -> Wed 2026-12-23
+    expect(latestSettledIbkrDay(new Date('2026-12-24T06:15:00.000Z'))).toBe(
+      '2026-12-23',
+    );
+    // Saturday 2026-12-26 15:00Z -> NY is Sat -> Fri 2026-12-25
+    expect(latestSettledIbkrDay(new Date('2026-12-26T15:00:00.000Z'))).toBe(
+      '2026-12-25',
+    );
+    // Sunday 2026-12-27 15:00Z -> NY is Sun -> Fri 2026-12-25
+    expect(latestSettledIbkrDay(new Date('2026-12-27T15:00:00.000Z'))).toBe(
+      '2026-12-25',
+    );
+    // Monday 2026-12-28 15:00Z -> NY is Mon -> Fri 2026-12-25
+    expect(latestSettledIbkrDay(new Date('2026-12-28T15:00:00.000Z'))).toBe(
+      '2026-12-25',
+    );
+  });
+});
+
 describe('IbkrFlexClient', () => {
+  it('tests credentials with a 7-day range ending on the latest settled NY weekday', async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(xmlResponse(sendOk('REF-TEST')))
+      .mockResolvedValueOnce(
+        xmlResponse('<FlexQueryResponse><FlexStatements/></FlexQueryResponse>'),
+      );
+    const { client } = makeHarness(fetchMock);
+    // clock 1_700_000_000_000 = 2023-11-14T22:13:20Z (Tue 17:13 EST) -> latest settled is Mon 2023-11-13
+    await client.testCredentials(TEST_TOKEN, TEST_QUERY_ID);
+    const [sendUrl] = fetchMock.mock.calls[0] as [string];
+    expect(sendUrl).toContain('fd=20231107&td=20231113&v=3');
+  });
+
   it('polls past 1019 generation-in-progress responses and uses redirect:error', async () => {
     const fetchMock = jest
       .fn()
@@ -216,7 +260,7 @@ describe('IbkrFlexClient', () => {
       [
         '1003',
         'Statement unavailable',
-        IbkrFlexError.UPSTREAM_UNAVAILABLE,
+        IbkrFlexError.STATEMENT_NOT_AVAILABLE,
         '1003',
       ],
       [

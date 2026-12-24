@@ -316,6 +316,9 @@ export class BrokerSyncRunResponseDto {
   @ApiProperty({ type: String, nullable: true })
   errorCode: string | null;
 
+  @ApiProperty({ type: String, nullable: true })
+  errorDetail: string | null;
+
   @ApiProperty()
   createdAt: string;
 

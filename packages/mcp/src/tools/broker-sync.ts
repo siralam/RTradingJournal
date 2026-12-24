@@ -90,7 +90,7 @@ export function registerBrokerSyncTools(
     {
       title: 'List broker sync runs',
       description:
-        'Returns server-paginated IBKR Flex and Futu (HK) sync runs (newest first), including `provider`, status, `autoApprovedCount`, staged/duplicate/unsupported counts, unsupported breakdown, and error codes. Requires the `broker:sync` token scope.',
+        'Returns server-paginated IBKR Flex and Futu (HK) sync runs (newest first), including `provider`, status, `autoApprovedCount`, staged/duplicate/unsupported counts, unsupported breakdown, `errorCode`, and sanitized `errorDetail`. Requires the `broker:sync` token scope.',
       inputSchema: {
         provider: z
           .enum(BROKER_PROVIDERS)
@@ -122,7 +122,7 @@ export function registerBrokerSyncTools(
     {
       title: 'Trigger broker sync (IBKR Flex or Futu HK)',
       description:
-        'Starts an asynchronous IBKR Flex or Futu (HK) sync run (returns HTTP 202 with the RUNNING run). Omit both dates for an incremental sync; pass both `fromDate` and `toDate` (UTC YYYY-MM-DD, up to 5 years back) for a bulk period sync (IBKR auto-chunks at 365 days; Futu auto-chunks at 90 days). Poll `get_broker_sync_runs` until status leaves RUNNING. Requires `broker:sync`.',
+        'Starts an asynchronous IBKR Flex or Futu (HK) sync run (returns HTTP 202 with the RUNNING run). The first sync for a broker requires both `fromDate` and `toDate` (UTC YYYY-MM-DD, up to 5 years back; omitting dates before any successful sync returns `INITIAL_SYNC_RANGE_REQUIRED`). Subsequent syncs can omit both dates to continue from `lastSyncCursorDate` through the latest settled weekday in America/New_York (IBKR) or today UTC (Futu). IBKR auto-chunks at 365 days; Futu auto-chunks at 90 days. Poll `get_broker_sync_runs` until status leaves RUNNING. Requires `broker:sync`.',
       inputSchema: {
         provider: z
           .enum(BROKER_PROVIDERS)

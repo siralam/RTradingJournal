@@ -18,6 +18,7 @@ import {
   FUTU_DEFAULT_CASH_LOG_CURRENCY,
   FUTU_DEFAULT_REPORT_TIMEZONE,
   IBKR_DEFAULT_REPORT_TIMEZONE,
+  apiErrorCode,
   errorReferenceCode,
   type BrokerConnection,
   type BrokerPendingItem,
@@ -382,6 +383,9 @@ export function BrokerSyncPage() {
   const [bulkSyncOpen, setBulkSyncOpen] = useState(false);
   const [bulkSyncProvider, setBulkSyncProvider] =
     useState<BrokerProvider>('IBKR');
+  const [bulkSyncMode, setBulkSyncMode] = useState<'firstSync' | 'bulkRange'>(
+    'bulkRange',
+  );
   const [editingItem, setEditingItem] = useState<BrokerPendingItem | null>(
     null,
   );
@@ -578,8 +582,12 @@ export function BrokerSyncPage() {
     else setIbkrDialogOpen(true);
   };
 
-  const openBulkSyncDialog = (provider: BrokerProvider) => {
+  const openBulkSyncDialog = (
+    provider: BrokerProvider,
+    mode: 'firstSync' | 'bulkRange' = 'bulkRange',
+  ) => {
     setBulkSyncProvider(provider);
+    setBulkSyncMode(mode);
     setBulkSyncOpen(true);
   };
 
@@ -653,16 +661,24 @@ export function BrokerSyncPage() {
     }
   };
 
-  const handleSyncNow = async (provider: BrokerProvider) => {
+  const handleSyncNow = async (conn: BrokerConnection) => {
+    if (!conn.lastSyncCursorDate) {
+      openBulkSyncDialog(conn.provider, 'firstSync');
+      return;
+    }
     try {
-      if (provider === 'FUTU') {
+      if (conn.provider === 'FUTU') {
         await triggerFutuSyncMutation.mutateAsync({});
       } else {
         await triggerIbkrSyncMutation.mutateAsync({});
       }
       setRunsPage(1);
     } catch (err) {
-      dialog.error(resolveBrokerSyncErrorMessage(err, t, provider));
+      if (apiErrorCode(err) === 'INITIAL_SYNC_RANGE_REQUIRED') {
+        openBulkSyncDialog(conn.provider, 'firstSync');
+        return;
+      }
+      dialog.error(resolveBrokerSyncErrorMessage(err, t, conn.provider));
     }
   };
 
@@ -978,8 +994,10 @@ export function BrokerSyncPage() {
                 isUpdatingAutoApprove={
                   togglingAutoApproveProvider === conn.provider
                 }
-                onSyncNow={() => void handleSyncNow(conn.provider)}
-                onOpenBulkSync={() => openBulkSyncDialog(conn.provider)}
+                onSyncNow={() => void handleSyncNow(conn)}
+                onOpenBulkSync={() =>
+                  openBulkSyncDialog(conn.provider, 'bulkRange')
+                }
                 onOpenSettings={() => openConnectionDialog(conn.provider)}
                 onToggleAutoApprove={(enabled) =>
                   void handleToggleAutoApprove(conn, enabled)
@@ -1330,14 +1348,23 @@ export function BrokerSyncPage() {
                                       </span>
                                     )}
                                   </td>
-                                  <td className="text-xs text-destructive max-w-[240px]">
-                                    {run.errorCode
-                                      ? resolveBrokerSyncErrorCodeText(
+                                  <td className="text-xs text-destructive max-w-[280px]">
+                                    {run.errorCode ? (
+                                      <>
+                                        {resolveBrokerSyncErrorCodeText(
                                           run.errorCode,
                                           t,
                                           run.provider,
-                                        )
-                                      : '—'}
+                                        )}
+                                        {run.errorDetail && (
+                                          <span className="mt-0.5 block text-[11px] text-fg-muted break-words">
+                                            {run.errorDetail}
+                                          </span>
+                                        )}
+                                      </>
+                                    ) : (
+                                      '—'
+                                    )}
                                   </td>
                                 </tr>
                               );
@@ -1393,13 +1420,20 @@ export function BrokerSyncPage() {
                             </p>
                           )}
                           {run.errorCode && (
-                            <p className="text-xs text-destructive">
-                              {resolveBrokerSyncErrorCodeText(
-                                run.errorCode,
-                                t,
-                                run.provider,
+                            <div className="space-y-0.5">
+                              <p className="text-xs text-destructive">
+                                {resolveBrokerSyncErrorCodeText(
+                                  run.errorCode,
+                                  t,
+                                  run.provider,
+                                )}
+                              </p>
+                              {run.errorDetail && (
+                                <p className="text-[11px] text-fg-muted break-words">
+                                  {run.errorDetail}
+                                </p>
                               )}
-                            </p>
+                            </div>
                           )}
                           <div className="text-[11px] text-fg-muted tabular-nums">
                             {formatDateTime(run.createdAt, userTimezone)}
@@ -1571,6 +1605,7 @@ export function BrokerSyncPage() {
         open={bulkSyncOpen}
         onOpenChange={setBulkSyncOpen}
         provider={bulkSyncProvider}
+        mode={bulkSyncMode}
         runs={[...recentRuns, ...runs]}
         latestRun={recentRuns[0] ?? null}
         hasRunningRun={runningByProvider[bulkSyncProvider] !== null}

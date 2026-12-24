@@ -1759,6 +1759,10 @@
       "title": "Import date range",
       "description": "Pull historical {{broker}} activity into your Pending inbox.",
       "chunkNote": "{{broker}} keeps up to {{years}} years of history. Ranges longer than {{chunkDays}} days are automatically split into smaller requests and may take a minute.",
+      "preset7d": "Last 7 days",
+      "preset30d": "Last 30 days",
+      "presetYtd": "Year to date",
+      "ibkrEodNote": "IBKR Flex reports are generated end-of-day (New York time), so the end date defaults to the latest completed trading day.",
       "fromDate": "From date (UTC)",
       "toDate": "To date (UTC)",
       "submit": "Start import",
@@ -1771,6 +1775,11 @@
       "completedSummary": "Staged {{staged}} · Duplicates {{duplicates}} · Skipped {{unsupported}}",
       "completedSummaryWithAutoApproved": "Auto-imported {{autoApproved}} · Staged {{staged}} · Duplicates {{duplicates}} · Skipped {{unsupported}}",
       "failedTitle": "Import failed"
+    },
+    "firstSyncDialog": {
+      "title": "Choose initial sync period",
+      "description": "This {{broker}} connection has not synced yet. Pick the starting date range below. Future syncs will continue from your last successful sync date.",
+      "submit": "Start initial sync"
     },
     "connectionDialog": {
       "title": "IBKR Flex connection",
@@ -1832,6 +1841,7 @@
       "SYNC_ALREADY_RUNNING": "A sync is already running. Please wait for it to finish.",
       "SYNC_INTERRUPTED": "The sync was interrupted by a server restart. Run it again.",
       "SYNC_FAILED": "The sync failed unexpectedly. Please try again.",
+      "INITIAL_SYNC_RANGE_REQUIRED": "Choose a starting date range for your first sync.",
       "INVALID_DATE_RANGE": "The date range is invalid.",
       "DATE_RANGE_TOO_LONG": "The date range exceeds the broker's 5-year limit.",
       "ITEM_NOT_PENDING": "This item is no longer pending. Refresh the list and try again.",
@@ -1841,6 +1851,7 @@
       "IBKR_TOKEN_EXPIRED": "IBKR rejected the Flex token as expired or invalid.",
       "FUTU_TOKEN_EXPIRED": "Futu rejected the AppKey or private key. Check that the AppKey ID and private key match and are active.",
       "INVALID_QUERY_ID": "IBKR rejected the Flex Query ID.",
+      "STATEMENT_NOT_AVAILABLE": "IBKR does not have a statement ready for this date range yet. If the range includes today, try an earlier end date.",
       "RATE_LIMITED": "The broker rate-limited the request. Wait a minute and try again.",
       "UPSTREAM_UNAVAILABLE": "The broker API is temporarily unavailable.",
       "RESPONSE_TOO_LARGE": "The broker response exceeded the size limit. Try a shorter date range.",

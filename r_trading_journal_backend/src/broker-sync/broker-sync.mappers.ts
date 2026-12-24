@@ -181,6 +181,7 @@ export function mapSyncRunToDto(
     unsupportedCount: run.unsupportedCount,
     unsupportedBreakdown: breakdown,
     errorCode: run.errorCode,
+    errorDetail: run.errorDetail ?? null,
     createdAt: run.createdAt.toISOString(),
     finishedAt: run.finishedAt ? run.finishedAt.toISOString() : null,
   };

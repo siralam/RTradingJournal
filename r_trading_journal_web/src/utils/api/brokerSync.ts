@@ -57,6 +57,7 @@ export type BrokerSyncErrorCode =
   | 'SYNC_ALREADY_RUNNING'
   | 'SYNC_INTERRUPTED'
   | 'SYNC_FAILED'
+  | 'INITIAL_SYNC_RANGE_REQUIRED'
   | 'INVALID_DATE_RANGE'
   | 'DATE_RANGE_TOO_LONG'
   | 'ITEM_NOT_PENDING'
@@ -64,6 +65,7 @@ export type BrokerSyncErrorCode =
   | 'TARGET_POSITION_GONE'
   | 'TOKEN_EXPIRED'
   | 'INVALID_QUERY_ID'
+  | 'STATEMENT_NOT_AVAILABLE'
   | 'INSUFFICIENT_PERMISSION'
   | 'INVALID_PRIVATE_KEY'
   | 'NO_AUTHORIZED_ACCOUNTS'
@@ -233,6 +235,7 @@ export interface BrokerSyncRun {
   unsupportedCount: number | null;
   unsupportedBreakdown: Record<string, number> | null;
   errorCode: string | null;
+  errorDetail: string | null;
   createdAt: string;
   finishedAt: string | null;
 }

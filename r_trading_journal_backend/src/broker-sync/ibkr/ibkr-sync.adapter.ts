@@ -62,7 +62,9 @@ export class IbkrSyncAdapter implements BrokerSyncAdapter {
     if (error instanceof IbkrFlexApiError) {
       return {
         errorCode: error.code,
-        message: error.message,
+        message: error.ibkrCode
+          ? `IBKR error ${error.ibkrCode}: ${error.message}`
+          : error.message,
         isTokenExpired: error.code === IbkrFlexError.TOKEN_EXPIRED,
       };
     }

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Inbox } from 'lucide-react';
 import type { BrokerConnection, BrokerSyncRun } from '../../utils/api';
@@ -8,6 +9,8 @@ const mockUseBrokerConnections = vi.fn();
 const mockUseBrokerSyncRuns = vi.fn();
 const mockUpsertIbkrConnection = vi.fn();
 const mockUpsertFutuConnection = vi.fn();
+const mockTriggerIbkrSync = vi.fn();
+const mockTriggerFutuSync = vi.fn();
 const mockDialogSuccess = vi.fn();
 const mockDialogError = vi.fn();
 const mockEmptyPagination = {
@@ -59,8 +62,14 @@ vi.mock('../../hooks', () => ({
   useOpenPositions: () => ({ data: [] }),
   useClosedPositions: () => ({ data: { data: [] } }),
   useUserTimezone: () => 'UTC',
-  useTriggerIbkrSync: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useTriggerFutuSync: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useTriggerIbkrSync: () => ({
+    mutateAsync: mockTriggerIbkrSync,
+    isPending: false,
+  }),
+  useTriggerFutuSync: () => ({
+    mutateAsync: mockTriggerFutuSync,
+    isPending: false,
+  }),
   useTriggerBrokerSync: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useApproveBrokerPendingItems: () => ({
     mutateAsync: vi.fn(),
@@ -287,6 +296,7 @@ describe('BrokerSyncPage', () => {
       unsupportedCount: null,
       unsupportedBreakdown: null,
       errorCode: null,
+      errorDetail: null,
       createdAt: '2026-12-23T12:00:00.000Z',
       finishedAt: null,
     };
@@ -400,6 +410,106 @@ describe('BrokerSyncPage', () => {
     await waitFor(() => expect(mockDialogError).toHaveBeenCalledTimes(1));
     expect(autoApproveSwitch).toHaveAttribute('aria-checked', 'false');
     expect(mockDialogSuccess).not.toHaveBeenCalled();
+  });
+
+  it('opens initial sync dialog when clicking Sync now on a never-synced broker', () => {
+    mockUseBrokerConnections.mockReturnValue({
+      data: [connectedIbkrFixture, disconnectedFutuFixture],
+      isLoading: false,
+      isError: false,
+      error: null,
+    });
+
+    renderWithQueryClient(<BrokerSyncPage />);
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'brokerSync.actions.syncNow' }),
+    );
+    expect(
+      screen.getByText('brokerSync.firstSyncDialog.title'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('brokerSync.bulkSyncDialog.ibkrEodNote'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', {
+        name: 'brokerSync.bulkSyncDialog.preset7d',
+      }),
+    ).toBeInTheDocument();
+    expect(mockTriggerIbkrSync).not.toHaveBeenCalled();
+  });
+
+  it('triggers incremental sync directly when clicking Sync now on a previously synced broker', async () => {
+    mockTriggerIbkrSync.mockResolvedValue({ id: 'run-inc' });
+    mockUseBrokerConnections.mockReturnValue({
+      data: [
+        {
+          ...connectedIbkrFixture,
+          lastSyncCursorDate: '2026-12-20',
+          lastSyncedAt: '2026-12-21T06:15:00.000Z',
+        },
+        disconnectedFutuFixture,
+      ],
+      isLoading: false,
+      isError: false,
+      error: null,
+    });
+
+    renderWithQueryClient(<BrokerSyncPage />);
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'brokerSync.actions.syncNow' }),
+    );
+    await waitFor(() => expect(mockTriggerIbkrSync).toHaveBeenCalledWith({}));
+    expect(
+      screen.queryByText('brokerSync.firstSyncDialog.title'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('displays sanitized errorDetail beneath the error code in sync history', async () => {
+    const user = userEvent.setup();
+    const failedRun: BrokerSyncRun = {
+      id: 'run-fail-1',
+      connectionId: 'conn-ibkr',
+      provider: 'IBKR',
+      trigger: 'MANUAL',
+      fromDate: '2026-11-23',
+      toDate: '2026-12-23',
+      status: 'FAILED',
+      stagedCount: null,
+      autoApprovedCount: null,
+      duplicateCount: null,
+      unsupportedCount: null,
+      unsupportedBreakdown: null,
+      errorCode: 'STATEMENT_NOT_AVAILABLE',
+      errorDetail: 'IBKR error 1003: Statement is not available.',
+      createdAt: '2026-12-23T14:31:58.000Z',
+      finishedAt: '2026-12-23T14:31:59.000Z',
+    };
+    mockUseBrokerConnections.mockReturnValue({
+      data: [connectedIbkrFixture, disconnectedFutuFixture],
+      isLoading: false,
+      isError: false,
+      error: null,
+    });
+    mockUseBrokerSyncRuns.mockReturnValue({
+      data: {
+        data: [failedRun],
+        pagination: { page: 1, pageSize: 20, totalItems: 1, totalPages: 1 },
+      },
+      isLoading: false,
+      isError: false,
+      isFetching: false,
+    });
+
+    renderWithQueryClient(<BrokerSyncPage />);
+    await user.click(
+      screen.getByRole('tab', { name: 'brokerSync.tabs.history' }),
+    );
+    expect(
+      screen.getAllByText('IBKR error 1003: Statement is not available.')
+        .length,
+    ).toBeGreaterThanOrEqual(1);
   });
 });
 

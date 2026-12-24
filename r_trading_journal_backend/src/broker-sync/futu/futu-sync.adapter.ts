@@ -195,6 +195,9 @@ export class FutuSyncAdapter implements BrokerSyncAdapter {
     const endUs = dayEndUs(params.toDate);
     const includeTodayFills = params.toDate >= todayUtcDay(params.now);
     const results: NormalizedBrokerActivity[] = [];
+    this.logger.log(
+      `Fetching Futu activity for ${params.fromDate}..${params.toDate} (${accounts.length} account(s))`,
+    );
 
     for (const account of accounts) {
       if (account.isCrypto) {
@@ -357,6 +360,15 @@ export class FutuSyncAdapter implements BrokerSyncAdapter {
       });
     }
 
+    let totalItems = 0;
+    let totalUnsupported = 0;
+    for (const entry of results) {
+      totalItems += entry.items.length;
+      totalUnsupported += entry.unsupported.total;
+    }
+    this.logger.log(
+      `Fetched Futu activity for ${params.fromDate}..${params.toDate}: accounts=${accounts.length}, items=${totalItems}, unsupported=${totalUnsupported}`,
+    );
     return results;
   }
 

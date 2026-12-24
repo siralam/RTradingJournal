@@ -42,6 +42,7 @@ export class BrokerSyncSchedulerService implements OnApplicationBootstrap {
       data: {
         status: BrokerSyncRunStatus.FAILED,
         errorCode: BrokerSyncError.SYNC_INTERRUPTED,
+        errorDetail: null,
         finishedAt: new Date(),
       },
     });
@@ -58,7 +59,7 @@ export class BrokerSyncSchedulerService implements OnApplicationBootstrap {
   async runDailyAutoSync(): Promise<void> {
     if (!this.cipher.isConfigured()) {
       this.logger.warn(
-        'Daily IBKR auto-sync skipped: credential encryption key is not configured.',
+        'Daily broker auto-sync skipped: credential encryption key is not configured.',
       );
       return;
     }
@@ -67,6 +68,7 @@ export class BrokerSyncSchedulerService implements OnApplicationBootstrap {
       where: {
         autoSyncEnabled: true,
         lastSyncStatus: BrokerConnectionStatus.OK,
+        lastSyncCursorDate: { not: null },
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       select: { id: true, userId: true, portfolioId: true, provider: true },
@@ -109,6 +111,12 @@ export class BrokerSyncSchedulerService implements OnApplicationBootstrap {
       !connection.autoSyncEnabled ||
       connection.lastSyncStatus !== BrokerConnectionStatus.OK
     ) {
+      return;
+    }
+    if (!connection.lastSyncCursorDate) {
+      this.logger.log(
+        `Daily ${provider} auto-sync skipped for connection ${connection.id}: awaiting initial sync range.`,
+      );
       return;
     }
 

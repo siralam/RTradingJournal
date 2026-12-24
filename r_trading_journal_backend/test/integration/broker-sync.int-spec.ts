@@ -21,7 +21,10 @@ import type { BackfillService } from '../../src/historical-data/backfill.service
 import type { NotificationsService } from '../../src/notifications/notifications.service';
 import { BrokerCredentialCipher } from '../../src/broker-sync/crypto/broker-credential.cipher';
 import { BrokerConnectionService } from '../../src/broker-sync/broker-connection.service';
-import type { IbkrFlexClient } from '../../src/broker-sync/ibkr/ibkr-flex.client';
+import {
+  IbkrFlexApiError,
+  type IbkrFlexClient,
+} from '../../src/broker-sync/ibkr/ibkr-flex.client';
 import { IbkrSyncAdapter } from '../../src/broker-sync/ibkr/ibkr-sync.adapter';
 import { generateFutuEd25519KeyPair } from '../../src/broker-sync/futu/futu-auth.signer';
 import type { FutuOpenApiClient } from '../../src/broker-sync/futu/futu-openapi.client';
@@ -32,6 +35,7 @@ import { BrokerApproveService } from '../../src/broker-sync/broker-approve.servi
 import {
   BrokerSyncError,
   BrokerValidationError,
+  IbkrFlexError,
 } from '../../src/broker-sync/broker-sync.constants';
 import { createIntegrationPrisma, seedTestAccount } from './harness';
 
@@ -911,5 +915,48 @@ describe('Broker sync & approve (real database)', () => {
     });
     expect(remainingPending).toHaveLength(1);
     expect(remainingPending[0].externalId).toContain('AUTOBAD1');
+  });
+
+  it('persists errorDetail on a failed sync run and returns it via listSyncRuns', async () => {
+    const { account, connection } = await seedConnection();
+    const run = await syncService.createRunningRun(
+      account.userId,
+      connection.id,
+      BrokerSyncTrigger.BULK_PERIOD,
+      '2026-11-23',
+      '2026-12-23',
+    );
+
+    (
+      ibkrClientStub.fetchActivityXmlForRange as jest.Mock
+    ).mockRejectedValueOnce(
+      new IbkrFlexApiError(
+        IbkrFlexError.STATEMENT_NOT_AVAILABLE,
+        'Statement is not available.',
+        '1003',
+      ),
+    );
+
+    const failed = await syncService.executeSyncRun(
+      account.userId,
+      run.id,
+      connection,
+      'secret',
+      '2026-11-23',
+      '2026-12-23',
+    );
+    expect(failed.status).toBe(BrokerSyncRunStatus.FAILED);
+    expect(failed.errorCode).toBe(IbkrFlexError.STATEMENT_NOT_AVAILABLE);
+    expect(failed.errorDetail).toBe(
+      'IBKR error 1003: Statement is not available.',
+    );
+
+    const listed = await syncService.listSyncRuns(account.userId, {
+      page: 1,
+      pageSize: 10,
+    });
+    expect(listed.data[0].errorDetail).toBe(
+      'IBKR error 1003: Statement is not available.',
+    );
   });
 });

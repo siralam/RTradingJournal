@@ -1280,6 +1280,7 @@ model BrokerSyncRun {
   unsupportedCount     Int?
   unsupportedBreakdown Json?
   errorCode            String?
+  errorDetail          String?             @db.VarChar(500)
   createdAt            DateTime            @default(now())
   finishedAt           DateTime?
 

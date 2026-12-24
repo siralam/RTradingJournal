@@ -25,12 +25,9 @@ import { normalizeNumericTicker } from '../common/symbol';
 import { NotificationsService } from '../notifications/notifications.service';
 import type { StockIdentity } from '../market-data/stock-identity.resolver';
 import {
+  BROKER_SYNC_ERROR_DETAIL_MAX_LENGTH,
   BrokerSyncError,
   BrokerValidationError,
-  FUTU_DAILY_OVERLAP_DAYS,
-  FUTU_DEFAULT_INITIAL_SYNC_DAYS,
-  IBKR_DAILY_OVERLAP_DAYS,
-  IBKR_DEFAULT_INITIAL_SYNC_DAYS,
   type BrokerValidationErrorCode,
 } from './broker-sync.constants';
 import type { BrokerSyncAdapter } from './broker-sync-adapter.interface';
@@ -40,7 +37,10 @@ import {
   BrokerItemResolverService,
   type ResolvedCryptoIdentity,
 } from './broker-item-resolver.service';
-import { splitDateRangeIntoChunks } from './ibkr/ibkr-flex.client';
+import {
+  latestSettledIbkrDay,
+  splitDateRangeIntoChunks,
+} from './ibkr/ibkr-flex.client';
 import { IbkrSyncAdapter } from './ibkr/ibkr-sync.adapter';
 import { FutuSyncAdapter } from './futu/futu-sync.adapter';
 import type {
@@ -171,27 +171,35 @@ function preserveCurrencyUnconfirmed(
   ];
 }
 
+export function latestDefaultSyncDay(
+  provider: BrokerProvider,
+  now: Date,
+): string {
+  return provider === BrokerProvider.IBKR
+    ? latestSettledIbkrDay(now)
+    : todayUtcDay(now);
+}
+
 export function computeIncrementalSyncWindow(
-  lastSyncCursorDate: Date | null,
+  lastSyncCursorDate: Date,
   now: Date,
   provider: BrokerProvider = BrokerProvider.IBKR,
 ): { fromDate: string; toDate: string } {
-  const overlapDays =
-    provider === BrokerProvider.FUTU
-      ? FUTU_DAILY_OVERLAP_DAYS
-      : IBKR_DAILY_OVERLAP_DAYS;
-  const initialSyncDays =
-    provider === BrokerProvider.FUTU
-      ? FUTU_DEFAULT_INITIAL_SYNC_DAYS
-      : IBKR_DEFAULT_INITIAL_SYNC_DAYS;
-  const today = todayUtcDay(now);
-  const fromDate = lastSyncCursorDate
-    ? shiftDay(isoDay(lastSyncCursorDate), -overlapDays)
-    : shiftDay(today, -initialSyncDays);
+  const toDate = latestDefaultSyncDay(provider, now);
+  const cursorDay = isoDay(lastSyncCursorDate);
   return {
-    fromDate: fromDate <= today ? fromDate : today,
-    toDate: today,
+    fromDate: cursorDay <= toDate ? cursorDay : toDate,
+    toDate,
   };
+}
+
+function sanitizeErrorDetail(raw: string): string | null {
+  const collapsed = raw
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!collapsed) return null;
+  return collapsed.slice(0, BROKER_SYNC_ERROR_DETAIL_MAX_LENGTH);
 }
 
 const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -464,11 +472,15 @@ export class BrokerSyncService {
     now: Date = new Date(),
   ): Promise<BrokerSyncRunResponseDto> {
     const adapter = this.getAdapter(connection.provider);
+    const runStartedMs = Date.now();
     try {
       const chunks = splitDateRangeIntoChunks(
         fromDate,
         toDate,
         adapter.maxChunkDays,
+      );
+      this.logger.log(
+        `Starting ${connection.provider} sync run ${runId} (${fromDate}..${toDate}, ${chunks.length} chunk(s))`,
       );
       const identityCache = new Map<string, StockIdentity>();
       const cryptoIdentityCache = new Map<
@@ -631,6 +643,7 @@ export class BrokerSyncService {
             unsupportedBreakdown:
               unsupportedBreakdown as unknown as Prisma.InputJsonValue,
             errorCode: null,
+            errorDetail: null,
             finishedAt,
           },
         });
@@ -658,6 +671,10 @@ export class BrokerSyncService {
         return updatedRun;
       });
 
+      this.logger.log(
+        `Completed ${connection.provider} sync run ${runId} (${fromDate}..${toDate}) in ${Date.now() - runStartedMs}ms: staged=${remainingStagedCount}, autoApproved=${autoApprovedCount}, duplicates=${duplicateCount}, unsupported=${unsupportedCount}`,
+      );
+
       if (remainingStagedCount > 0 || autoApprovedCount > 0) {
         await this.sendNotification(userId, (locale) =>
           renderBrokerSyncNewItemsNotification(
@@ -673,8 +690,9 @@ export class BrokerSyncService {
     } catch (error) {
       const { errorCode, message, isTokenExpired } =
         adapter.mapSyncError(error);
+      const errorDetail = sanitizeErrorDetail(message);
       this.logger.warn(
-        `${connection.provider} sync run ${runId} failed (${errorCode}): ${message}`,
+        `${connection.provider} sync run ${runId} (${fromDate}..${toDate}) failed (${errorCode}): ${errorDetail ?? message}`,
       );
       const finishedAt = new Date();
 
@@ -685,6 +703,7 @@ export class BrokerSyncService {
             data: {
               status: BrokerSyncRunStatus.FAILED,
               errorCode,
+              errorDetail,
               finishedAt,
             },
           });
@@ -1027,6 +1046,14 @@ export class BrokerSyncService {
         fromDate: dto.fromDate!,
         toDate: dto.toDate!,
       };
+    }
+
+    if (!connection.lastSyncCursorDate) {
+      throw new BadRequestException({
+        errorCode: BrokerSyncError.INITIAL_SYNC_RANGE_REQUIRED,
+        message:
+          'No previous successful sync found. Specify fromDate and toDate for the initial sync.',
+      });
     }
 
     const { fromDate, toDate } = computeIncrementalSyncWindow(

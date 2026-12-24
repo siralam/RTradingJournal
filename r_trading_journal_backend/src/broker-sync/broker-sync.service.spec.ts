@@ -918,4 +918,122 @@ describe('BrokerSyncService', () => {
     expect(dto.stagedCount).toBe(1);
     expect(dto.autoApprovedCount).toBe(0);
   });
+
+  it('rejects omitted date range with INITIAL_SYNC_RANGE_REQUIRED when never synced', async () => {
+    const h = makeService();
+    (
+      h.connectionService.getDecryptedConnectionForSync as jest.Mock
+    ).mockResolvedValueOnce({
+      connection: makeConnection({ lastSyncCursorDate: null }),
+      token: 'super-secret-ibkr-token',
+    });
+
+    let caught: unknown;
+    try {
+      await h.service.triggerSync('u1', BrokerProvider.IBKR, {});
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(BadRequestException);
+    expect((caught as BadRequestException).getResponse()).toMatchObject({
+      errorCode: BrokerSyncError.INITIAL_SYNC_RANGE_REQUIRED,
+    });
+    expect(h.runCreate).not.toHaveBeenCalled();
+  });
+
+  it('uses lastSyncCursorDate through latestDefaultSyncDay on incremental manual sync', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-23T14:31:00.000Z'));
+    try {
+      const h = makeService();
+      (
+        h.connectionService.getDecryptedConnectionForSync as jest.Mock
+      ).mockResolvedValueOnce({
+        connection: makeConnection({
+          lastSyncCursorDate: new Date('2026-12-20T00:00:00.000Z'),
+        }),
+        token: 'super-secret-ibkr-token',
+      });
+      h.runCreate.mockImplementation(({ data }) =>
+        Promise.resolve({
+          id: 'run-inc',
+          createdAt: new Date('2026-12-23T14:31:00.000Z'),
+          finishedAt: null,
+          stagedCount: null,
+          autoApprovedCount: null,
+          duplicateCount: null,
+          unsupportedCount: null,
+          unsupportedBreakdown: null,
+          errorCode: null,
+          errorDetail: null,
+          ...data,
+        }),
+      );
+      (h.ibkrClient.fetchActivityXmlForRange as jest.Mock).mockResolvedValue(
+        [],
+      );
+
+      const dto = await h.service.triggerSync('u1', BrokerProvider.IBKR, {});
+      expect(dto.fromDate).toBe('2026-12-20');
+      expect(dto.toDate).toBe('2026-12-22');
+      expect(dto.errorDetail).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('persists sanitized errorDetail on failed sync run and clears it on success', async () => {
+    const h = makeService();
+    const conn = makeConnection();
+    (h.ibkrClient.fetchActivityXmlForRange as jest.Mock).mockRejectedValueOnce(
+      new IbkrFlexApiError(
+        IbkrFlexError.STATEMENT_NOT_AVAILABLE,
+        'Statement is not\n  available.',
+        '1003',
+      ),
+    );
+    h.runUpdate.mockImplementation(({ data }) =>
+      Promise.resolve({
+        id: 'run-1',
+        userId: 'u1',
+        connectionId: conn.id,
+        trigger: BrokerSyncTrigger.MANUAL,
+        fromDate: new Date('2026-12-20T00:00:00.000Z'),
+        toDate: new Date('2026-12-22T00:00:00.000Z'),
+        stagedCount: null,
+        autoApprovedCount: null,
+        duplicateCount: null,
+        unsupportedCount: null,
+        unsupportedBreakdown: null,
+        createdAt: new Date('2026-12-23T14:31:00.000Z'),
+        ...data,
+      }),
+    );
+
+    const failed = await h.service.executeSyncRun(
+      'u1',
+      'run-1',
+      conn,
+      'secret',
+      '2026-12-20',
+      '2026-12-22',
+    );
+    expect(failed.errorCode).toBe(IbkrFlexError.STATEMENT_NOT_AVAILABLE);
+    expect(failed.errorDetail).toBe(
+      'IBKR error 1003: Statement is not available.',
+    );
+
+    (h.ibkrClient.fetchActivityXmlForRange as jest.Mock).mockResolvedValueOnce(
+      [],
+    );
+    const completed = await h.service.executeSyncRun(
+      'u1',
+      'run-1',
+      conn,
+      'secret',
+      '2026-12-20',
+      '2026-12-22',
+    );
+    expect(completed.status).toBe(BrokerSyncRunStatus.COMPLETED);
+    expect(completed.errorDetail).toBeNull();
+  });
 });

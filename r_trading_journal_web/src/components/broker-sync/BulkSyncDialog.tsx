@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { format } from 'date-fns';
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
-import { shiftDay, todayUtcDay } from '@rtj/shared';
+import { partsInZone, shiftDay, todayUtcDay } from '@rtj/shared';
 import {
   FUTU_MAX_BULK_YEARS,
   FUTU_MAX_CHUNK_DAYS,
+  IBKR_DEFAULT_REPORT_TIMEZONE,
   IBKR_FLEX_MAX_CHUNK_DAYS,
   IBKR_MAX_BULK_YEARS,
   type BrokerProvider,
@@ -35,6 +36,7 @@ export interface BulkSyncDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   provider: BrokerProvider;
+  mode?: 'firstSync' | 'bulkRange';
   runs: BrokerSyncRun[];
   latestRun: BrokerSyncRun | null;
   hasRunningRun: boolean;
@@ -73,9 +75,23 @@ function earliestAllowedUtcDay(now: Date, maxYears: number): string {
     .slice(0, 10);
 }
 
+function getDefaultToIsoDay(provider: BrokerProvider, now: Date): string {
+  if (provider === 'IBKR') {
+    const ny = partsInZone(now, IBKR_DEFAULT_REPORT_TIMEZONE);
+    const nyToday = `${String(ny.year).padStart(4, '0')}-${String(ny.month).padStart(2, '0')}-${String(ny.day).padStart(2, '0')}`;
+    const candidate = shiftDay(nyToday, -1);
+    const weekday = new Date(`${candidate}T00:00:00.000Z`).getUTCDay();
+    if (weekday === 0) return shiftDay(candidate, -2);
+    if (weekday === 6) return shiftDay(candidate, -1);
+    return candidate;
+  }
+  return todayUtcDay(now);
+}
+
 function BulkSyncDialogBody({
   onOpenChange,
   provider,
+  mode = 'bulkRange',
   runs,
   latestRun,
   hasRunningRun,
@@ -85,17 +101,44 @@ function BulkSyncDialogBody({
   const triggerSync = useTriggerBrokerSync(provider);
   const limits = getProviderBulkLimits(provider);
   const brokerName = t(limits.nameKey);
+  const isFirstSync = mode === 'firstSync';
 
-  const [fromDate, setFromDate] = useState<Date | null>(() =>
-    parseUtcIsoDayToLocalDate(shiftDay(todayUtcDay(new Date()), -30)),
-  );
+  const [fromDate, setFromDate] = useState<Date | null>(() => {
+    const defaultTo = getDefaultToIsoDay(provider, new Date());
+    const daysBack = isFirstSync ? 6 : 29;
+    return parseUtcIsoDayToLocalDate(shiftDay(defaultTo, -daysBack));
+  });
   const [toDate, setToDate] = useState<Date | null>(() =>
-    parseUtcIsoDayToLocalDate(todayUtcDay(new Date())),
+    parseUtcIsoDayToLocalDate(getDefaultToIsoDay(provider, new Date())),
   );
   const [fromInvalid, setFromInvalid] = useState(false);
   const [toInvalid, setToInvalid] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
+
+  const applyPreset = (preset: '7d' | '30d' | 'ytd') => {
+    const now = new Date();
+    const defaultTo = getDefaultToIsoDay(provider, now);
+    const minFrom = earliestAllowedUtcDay(now, limits.maxYears);
+    let rawFrom: string;
+    if (preset === '7d') {
+      rawFrom = shiftDay(defaultTo, -6);
+    } else if (preset === '30d') {
+      rawFrom = shiftDay(defaultTo, -29);
+    } else {
+      rawFrom = `${defaultTo.slice(0, 4)}-01-01`;
+    }
+    const clampedFrom = rawFrom < minFrom ? minFrom : rawFrom;
+    setFromDate(
+      parseUtcIsoDayToLocalDate(
+        clampedFrom <= defaultTo ? clampedFrom : defaultTo,
+      ),
+    );
+    setToDate(parseUtcIsoDayToLocalDate(defaultTo));
+    setFromInvalid(false);
+    setToInvalid(false);
+    setError(null);
+  };
 
   const activeRun = activeRunId
     ? latestRun?.id === activeRunId
@@ -154,25 +197,62 @@ function BulkSyncDialogBody({
         })}
       </AnnouncementBanner>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div className="space-y-1.5">
-          <Label>{t('brokerSync.bulkSyncDialog.fromDate')}</Label>
-          <DateTimePicker
-            value={fromDate}
-            onChange={setFromDate}
-            onInvalidChange={setFromInvalid}
-            disabled={triggerSync.isPending || hasRunningRun}
-          />
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={triggerSync.isPending || hasRunningRun}
+          onClick={() => applyPreset('7d')}
+        >
+          {t('brokerSync.bulkSyncDialog.preset7d')}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={triggerSync.isPending || hasRunningRun}
+          onClick={() => applyPreset('30d')}
+        >
+          {t('brokerSync.bulkSyncDialog.preset30d')}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={triggerSync.isPending || hasRunningRun}
+          onClick={() => applyPreset('ytd')}
+        >
+          {t('brokerSync.bulkSyncDialog.presetYtd')}
+        </Button>
+      </div>
+
+      <div className="space-y-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <Label>{t('brokerSync.bulkSyncDialog.fromDate')}</Label>
+            <DateTimePicker
+              value={fromDate}
+              onChange={setFromDate}
+              onInvalidChange={setFromInvalid}
+              disabled={triggerSync.isPending || hasRunningRun}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label>{t('brokerSync.bulkSyncDialog.toDate')}</Label>
+            <DateTimePicker
+              value={toDate}
+              onChange={setToDate}
+              onInvalidChange={setToInvalid}
+              disabled={triggerSync.isPending || hasRunningRun}
+            />
+          </div>
         </div>
-        <div className="space-y-1.5">
-          <Label>{t('brokerSync.bulkSyncDialog.toDate')}</Label>
-          <DateTimePicker
-            value={toDate}
-            onChange={setToDate}
-            onInvalidChange={setToInvalid}
-            disabled={triggerSync.isPending || hasRunningRun}
-          />
-        </div>
+        {provider === 'IBKR' && (
+          <p className="text-xs text-fg-muted">
+            {t('brokerSync.bulkSyncDialog.ibkrEodNote')}
+          </p>
+        )}
       </div>
 
       {error && (
@@ -255,6 +335,11 @@ function BulkSyncDialogBody({
             <p className="text-xs text-destructive">
               {resolveBrokerSyncErrorCodeText(activeRun.errorCode, t, provider)}
             </p>
+            {activeRun.errorDetail && (
+              <p className="text-[11px] text-fg-muted break-words">
+                {activeRun.errorDetail}
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -273,6 +358,8 @@ function BulkSyncDialogBody({
               <Loader2 className="w-4 h-4 animate-spin" />
               {t('brokerSync.bulkSyncDialog.starting')}
             </>
+          ) : isFirstSync ? (
+            t('brokerSync.firstSyncDialog.submit')
           ) : (
             t('brokerSync.bulkSyncDialog.submit')
           )}
@@ -286,6 +373,7 @@ export function BulkSyncDialog({
   open,
   onOpenChange,
   provider,
+  mode = 'bulkRange',
   runs,
   latestRun,
   hasRunningRun,
@@ -293,6 +381,7 @@ export function BulkSyncDialog({
 }: BulkSyncDialogProps) {
   const { t } = useTranslation();
   const brokerName = t(getProviderBulkLimits(provider).nameKey);
+  const isFirstSync = mode === 'firstSync';
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -301,20 +390,32 @@ export function BulkSyncDialog({
           <div className="flex items-start gap-3">
             <BrokerBadge provider={provider} size="sm" />
             <div className="space-y-1">
-              <DialogTitle>{t('brokerSync.bulkSyncDialog.title')}</DialogTitle>
+              <DialogTitle>
+                {t(
+                  isFirstSync
+                    ? 'brokerSync.firstSyncDialog.title'
+                    : 'brokerSync.bulkSyncDialog.title',
+                )}
+              </DialogTitle>
               <DialogDescription>
-                {t('brokerSync.bulkSyncDialog.description', {
-                  broker: brokerName,
-                })}
+                {t(
+                  isFirstSync
+                    ? 'brokerSync.firstSyncDialog.description'
+                    : 'brokerSync.bulkSyncDialog.description',
+                  {
+                    broker: brokerName,
+                  },
+                )}
               </DialogDescription>
             </div>
           </div>
         </DialogHeader>
         {open && (
           <BulkSyncDialogBody
-            key={provider}
+            key={`${provider}-${mode}`}
             onOpenChange={onOpenChange}
             provider={provider}
+            mode={mode}
             runs={runs}
             latestRun={latestRun}
             hasRunningRun={hasRunningRun}

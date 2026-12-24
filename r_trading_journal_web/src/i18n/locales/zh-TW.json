@@ -1759,6 +1759,10 @@
       "title": "匯入指定區間",
       "description": "將 {{broker}} 的歷史活動紀錄拉取至待審核收件匣。",
       "chunkNote": "{{broker}} 最多保留約 {{years}} 年的歷史資料。超過 {{chunkDays}} 天的區間會自動拆分為多次請求，可能需要約一分鐘。",
+      "preset7d": "最近 7 天",
+      "preset30d": "最近 30 天",
+      "presetYtd": "今年以來",
+      "ibkrEodNote": "IBKR Flex 報表於每日收盤後（紐約時間）產生，因此結束日期預設為最近一個已完成的交易日。",
       "fromDate": "開始日期（UTC）",
       "toDate": "結束日期（UTC）",
       "submit": "開始匯入",
@@ -1771,6 +1775,11 @@
       "completedSummary": "新增暫存 {{staged}} · 重複 {{duplicates}} · 已跳過 {{unsupported}}",
       "completedSummaryWithAutoApproved": "自動匯入 {{autoApproved}} · 新增暫存 {{staged}} · 重複 {{duplicates}} · 已跳過 {{unsupported}}",
       "failedTitle": "匯入失敗"
+    },
+    "firstSyncDialog": {
+      "title": "選擇首次同步區間",
+      "description": "此 {{broker}} 連線尚未同步過。請先選擇首次同步的日期區間；之後每次同步都會自動從上次成功同步的日期接續。",
+      "submit": "開始首次同步"
     },
     "connectionDialog": {
       "title": "IBKR Flex 連線設定",
@@ -1832,6 +1841,7 @@
       "SYNC_ALREADY_RUNNING": "目前已有同步正在執行中，請稍候完成。",
       "SYNC_INTERRUPTED": "同步因伺服器重啟而中斷，請重新執行。",
       "SYNC_FAILED": "同步發生非預期錯誤，請稍後再試。",
+      "INITIAL_SYNC_RANGE_REQUIRED": "請先選擇首次同步的日期區間。",
       "INVALID_DATE_RANGE": "日期區間無效。",
       "DATE_RANGE_TOO_LONG": "日期區間超過券商的 5 年限制。",
       "ITEM_NOT_PENDING": "此項目已不再是待審核狀態，請重新整理後再試。",
@@ -1841,6 +1851,7 @@
       "IBKR_TOKEN_EXPIRED": "IBKR 拒絕此 Flex 權杖（已過期或無效）。",
       "FUTU_TOKEN_EXPIRED": "富途拒絕此 AppKey 或私鑰，請確認 AppKey ID 與私鑰相符且尚未停用。",
       "INVALID_QUERY_ID": "IBKR 拒絕此 Flex Query ID。",
+      "STATEMENT_NOT_AVAILABLE": "IBKR 尚未產生此日期區間的報表。若區間包含今天，請改用較早的結束日期再試。",
       "RATE_LIMITED": "券商請求過於頻繁，請稍候一分鐘再試。",
       "UPSTREAM_UNAVAILABLE": "券商 API 暫時無法連線。",
       "RESPONSE_TOO_LARGE": "券商回應內容超過大小上限，請縮短日期區間再試。",

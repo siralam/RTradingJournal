@@ -166,6 +166,35 @@ describe('BrokerConnectionService', () => {
     });
   });
 
+  it('maps IBKR STATEMENT_NOT_AVAILABLE to 422 on connection test', async () => {
+    const h = makeService(true);
+    (h.ibkrClient.testCredentials as jest.Mock).mockRejectedValue(
+      new IbkrFlexApiError(
+        IbkrFlexError.STATEMENT_NOT_AVAILABLE,
+        'Statement is not available.',
+        '1003',
+      ),
+    );
+
+    let caught: unknown;
+    try {
+      await h.service.testIbkrConnection('u1', {
+        token: '12345678901234567890',
+        flexQueryId: '12345',
+      });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(HttpException);
+    expect((caught as HttpException).getStatus()).toBe(
+      HttpStatus.UNPROCESSABLE_ENTITY,
+    );
+    expect((caught as HttpException).getResponse()).toMatchObject({
+      errorCode: IbkrFlexError.STATEMENT_NOT_AVAILABLE,
+    });
+  });
+
   it('maps P2002 on concurrent initial upsert to 409 and rejects missing token on create', async () => {
     const h = makeService(true);
     h.findFirst.mockResolvedValue(null);
